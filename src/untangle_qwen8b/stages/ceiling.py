@@ -7,7 +7,6 @@ The first pictures of the run also get the engine check of README note 4.
 
 import numpy as np
 
-from untangle_qwen8b import files
 from untangle_qwen8b.editors.base import CleanSwap
 from untangle_qwen8b.model import engine
 from untangle_qwen8b.model.hooks import RowPlan
@@ -15,11 +14,6 @@ from untangle_qwen8b.settings import PROTOCOL, TOKENS
 from untangle_qwen8b.stages import common
 
 STAGE = "ceiling"
-
-
-def chosen_layers(model: str) -> tuple[int, int]:
-    choice = files.read_json(common.stage_folder("layersweep", model) / "choice.json")
-    return choice["L1"], choice["L2"]
 
 
 def rows_for(untouched: np.ndarray, layers: tuple[int, int]) -> tuple[list[str], list[RowPlan | None]]:
@@ -35,15 +29,10 @@ def max_gap(logits, row: int, reference: int) -> float:
     return float((logits[row] - logits[reference]).abs().max())
 
 
-def engine_row(batch: common.PictureBatch, gap: engine.EngineGap) -> dict:
-    return {"image_id": batch.picture.image_id, "max_gap": gap.max_gap, "mean_gap": gap.mean_gap,
-            "greedy_gold_equal": gap.greedy_gold_equal, "answers_equal": gap.answers_equal}
-
-
 def main() -> None:
     args = common.parser("answer every cluttered picture with clean notes at one chosen layer only").parse_args()
     ctx = common.Context.load(args.model)
-    layers = chosen_layers(args.model)
+    layers = common.chosen_layers(args.model)
 
     def handle(scene, offset):
         rows, checks = [], []
@@ -55,7 +44,7 @@ def main() -> None:
             rows += common.result_rows(ctx, batch, names, answered.logprob, answered.greedy_gold, answered.texts,
                                        answered.new_tokens, gaps)
             if offset + v < PROTOCOL.check_pictures:
-                checks.append(engine_row(batch, engine.engine_gap(ctx.model, inputs, positions, plans, batch.gold, answered)))
+                checks.append(common.engine_row(batch, engine.engine_gap(ctx.model, inputs, positions, plans, batch.gold, answered)))
         return {"chunk": rows, "engine": checks}
 
     common.run_chunks(STAGE, args, common.stage_scenes(), handle)

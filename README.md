@@ -18,7 +18,7 @@ file and checked against its pinned sha256.
 | 1 | Scaffold, settings, data access, square masks, folds, scorer | done |
 | 2 | Model loading, prompt, edit hooks, shared-cache engine | done |
 | 3 | Stage 1: layer sweep, ceiling, gate G1 | done |
-| 4 | Stage 2: activations, cheap editors, gate G2 | |
+| 4 | Stage 2: activations, cheap editors, gate G2, the 4B bridge verdict | done |
 | 5 | Stage 3: autoencoders, slot ranking, sweep | |
 | 6 | Stage 4: cross-fit test, mechanism checks, comparison with 4B | |
 | 7 | Kaggle launcher and the pre-registered 8B notes | |

@@ -86,7 +86,8 @@ class EditHook:
                 assert out.shape == notes.shape and out.dtype == notes.dtype, "an editor must keep the shape and dtype of the notes"
                 hidden[r, positions] = out
                 if r in self.keep:
-                    self.kept[r] = (notes.detach().cpu().clone(), clean.detach().cpu().clone(), out.detach().cpu().clone())
+                    # kept on the layer's device, so the check can rerun the editor exactly where the hook ran it
+                    self.kept[r] = (notes.detach().clone(), clean.detach().clone(), out.detach().clone())
             return _with_hidden(args, kwargs, hidden)
         return hook
 
@@ -106,13 +107,21 @@ class EditHook:
         self._handles = []
 
 
-class Capture:
-    """Records the image-token notes entering the chosen decoder layers, for every row, on the CPU."""
+class StopForward(Exception):
+    """Raised by a stopping Capture once the deepest recorded layer is reached; the rest of the model is not needed."""
 
-    def __init__(self, model, positions: torch.Tensor, layers: Iterable[int]):
+
+class Capture:
+    """Records the image-token notes entering the chosen decoder layers, for every row, on the CPU.
+
+    With stop=True it ends the forward pass after recording the deepest layer (use `record`).
+    """
+
+    def __init__(self, model, positions: torch.Tensor, layers: Iterable[int], stop: bool = False):
         self.model = model
         self.positions = positions
         self.layers = sorted(set(layers))
+        self.stop = stop
         self.notes: dict[int, torch.Tensor] = {}
         self._handles = []
 
@@ -121,6 +130,8 @@ class Capture:
             hidden = _hidden(args, kwargs)
             if hidden.shape[1] > 1:
                 self.notes[layer] = hidden[:, self.positions.to(hidden.device)].detach().cpu().clone()
+                if self.stop and layer == self.layers[-1]:
+                    raise StopForward
             return None
         return hook
 
@@ -134,3 +145,15 @@ class Capture:
         for handle in self._handles:
             handle.remove()
         self._handles = []
+
+
+def record(model, inputs, positions: torch.Tensor, layers: Iterable[int]) -> dict[int, torch.Tensor]:
+    """The image-token notes entering the chosen layers, running the model only as deep as needed."""
+    capture = Capture(model, positions, layers, stop=True)
+    with capture, torch.no_grad():
+        try:
+            model.model(**inputs)
+        except StopForward:
+            pass
+    assert set(capture.notes) == set(capture.layers), "a chosen layer was not reached"
+    return capture.notes

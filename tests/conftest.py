@@ -6,12 +6,14 @@ os.environ.setdefault("UQ8_DEVICE_MAP", "cpu")
 
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
 from transformers import Qwen3VLConfig, Qwen3VLForConditionalGeneration
 
 import synthetic
+from pipeline import run, stage_env
 from untangle_qwen8b import paths
 from untangle_qwen8b.model import load
 from untangle_qwen8b.settings import MODELS, DatasetSpec
@@ -60,3 +62,25 @@ def tiny_dir(processor_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> P
 def tiny(tiny_dir: Path):
     """The tiny model and the real processor, loaded through the package's own loader."""
     return load.load(TINY, tiny_dir)
+
+
+@pytest.fixture(scope="session")
+def pipeline(tiny_dir: Path, synthetic_data, tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
+    """One results folder that the Kaggle modes fill in order, as the real sessions do."""
+    tmp = tmp_path_factory.mktemp("pipeline")
+    return SimpleNamespace(tmp=tmp, results=tmp / "results", env=stage_env(tmp, tiny_dir.parent, synthetic_data[0]))
+
+
+def run_mode(p: SimpleNamespace, mode: str) -> SimpleNamespace:
+    run("untangle_qwen8b.stages.run", p.env, "--mode", mode, "--model", "tiny")
+    return p
+
+
+@pytest.fixture(scope="session")
+def layers_run(pipeline):
+    return run_mode(pipeline, "layers")
+
+
+@pytest.fixture(scope="session")
+def editors_run(layers_run):
+    return run_mode(layers_run, "editors")

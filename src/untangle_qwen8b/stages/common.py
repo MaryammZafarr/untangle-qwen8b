@@ -61,6 +61,12 @@ def stage_folder(stage: str, model: str) -> Path:
     return paths.RESULTS / stage / model / OBJECTS.name
 
 
+def chosen_layers(model: str) -> tuple[int, int]:
+    """L1 and L2 as chosen by the layer rule (or fixed for the bridge run)."""
+    choice = files.read_json(stage_folder("layersweep", model) / "choice.json")
+    return choice["L1"], choice["L2"]
+
+
 @dataclass
 class Context:
     """One worker's model, processor and scorer, loaded once."""
@@ -119,7 +125,8 @@ def result_rows(ctx: Context, batch: PictureBatch, names: Sequence[str], logprob
         row = {
             "model": ctx.spec.name, "image_id": batch.picture.image_id, "scene_id": batch.scene.scene_id,
             "version": batch.picture.version, "split": batch.scene.split, "condition": name,
-            "logprob": round(float(logprob[i]), 6), "greedy_gold": bool(greedy_gold[i]),
+            # full precision, so the exact cross-run checks (oracle against the ceiling) are really exact
+            "logprob": float(logprob[i]), "greedy_gold": bool(greedy_gold[i]),
             "answer": "", "parsed": "", "exact_match": "", "abs_error": "", "total_bias": "", "new_tokens": "",
             "check": checks.get(name, ""), **batch.masks.counts(),
         }
@@ -131,19 +138,27 @@ def result_rows(ctx: Context, batch: PictureBatch, names: Sequence[str], logprob
     return rows
 
 
+def engine_row(batch: PictureBatch, gap) -> dict[str, Any]:
+    """One row of a stage's engine-check file (README note 4)."""
+    return {"image_id": batch.picture.image_id, "max_gap": gap.max_gap, "mean_gap": gap.mean_gap,
+            "greedy_gold_equal": gap.greedy_gold_equal, "answers_equal": gap.answers_equal}
+
+
 def run_chunks(stage: str, args: argparse.Namespace, scenes: Sequence[Scene],
-               handle: Callable[[Scene, int], Mapping[str, list[dict]]]) -> None:
+               handle: Callable[[Scene, int], Mapping[str, list[dict]]],
+               also_needed: Callable[[int], bool] = lambda k: True) -> None:
     """Run this worker's chunks; `handle(scene, picture_offset)` returns rows per file prefix ("chunk" is required).
 
     picture_offset counts the cluttered pictures before this scene in the stage, so the first pictures of a run can
-    get the extra checks.
+    get the extra checks. A chunk is done when its result file exists and `also_needed(k)` holds (the activations,
+    which live outside the downloaded results, must exist too).
     """
     folder = stage_folder(stage, args.model)
     started = time.time()
     done = 0
     all_chunks = chunks(scenes)
     for k, chunk in enumerate(all_chunks):
-        if k % args.workers != args.worker or (folder / files.chunk_name(k, "csv")).exists():
+        if k % args.workers != args.worker or ((folder / files.chunk_name(k, "csv")).exists() and also_needed(k)):
             continue
         if past_deadline():
             print(f"{stage} {args.model}: stopping at the deadline before chunk {k}")

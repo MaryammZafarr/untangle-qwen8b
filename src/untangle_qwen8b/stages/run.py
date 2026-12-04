@@ -33,10 +33,18 @@ STAGES = {
     "chooselayers": Stage("untangle_qwen8b.analysis.layers", gpu=False, done_file="layersweep/{model}/objects/choice.json",
                           args=("--choose",)),
     "ceiling": Stage("untangle_qwen8b.stages.ceiling", gpu=True),
+    # the bridge run takes the team's 4B layers instead of a sweep
+    "fixlayers": Stage("untangle_qwen8b.stages.fixlayers", gpu=False, done_file="layersweep/{model}/objects/choice.json",
+                       args=("--layers", "16", "20")),
+    "acts": Stage("untangle_qwen8b.stages.acts", gpu=True),
+    "fitedit": Stage("untangle_qwen8b.stages.fit_editors", gpu=False, done_file="editors/{model}/objects/summary.json"),
+    "eval_editors": Stage("untangle_qwen8b.stages.evaluate", gpu=True, splits=("validation",), args=("--rows", "editors")),
 }
 
 MODES = {
     "layers": ["layersweep", "chooselayers", "ceiling"],
+    "editors": ["acts", "fitedit", "eval_editors"],
+    "bridge4b": ["fixlayers", "acts", "fitedit", "eval_editors"],
 }
 
 

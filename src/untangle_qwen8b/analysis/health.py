@@ -5,6 +5,7 @@ CPU tests only. The engine check uses the tolerances fixed in README note 4.
 """
 
 import argparse
+import math
 from collections.abc import Callable
 from pathlib import Path
 
@@ -19,11 +20,13 @@ FULL_PICTURES = 2000
 
 
 class Report:
-    def __init__(self, results: Path, model: str, tolerance: float, part1: Path | None):
+    def __init__(self, results: Path, model: str, tolerance: float, part1: Path | None, ceiling: Path | None = None):
         self.results = results
         self.model = model
         self.tolerance = tolerance
         self.part1 = part1
+        # the results folder of the stage 1 run, when the ceiling was run in another session
+        self.ceiling = ceiling
         self.lines: list[str] = []
         self.verdicts: Verdicts = []
 
@@ -162,7 +165,83 @@ def cross_run(r: Report, table: pd.DataFrame, pictures: int) -> None:
                 abs(ours[version] - value) <= PART1_TOLERANCE_POINTS)
 
 
-SECTIONS: list[Callable[[Report], None]] = [run_summary, data, layersweep, ceiling]
+def acts(r: Report) -> None:
+    folder = r.folder("acts")
+    if not folder.exists():
+        return
+    table = load_rows(folder)
+    repeat = float(pd.to_numeric(table["repeat_gap"]).max())
+    nonfinite = int(pd.to_numeric(table["nonfinite"]).sum())
+    r.lines += [f"## Activations: {len(table)} scenes at layers {table['layers'].iloc[0]}",
+                f"- largest difference between two passes of the same clean picture (must be 0): {repeat:.3g}",
+                f"- non-finite values (must be 0): {nonfinite}", ""]
+    r.check("activations: two passes of the same clean picture are identical", repeat == 0)
+    r.check("activations: no non-finite values", nonfinite == 0)
+
+
+def editor_fit(r: Report) -> None:
+    path = r.folder("editors") / "summary.json"
+    if not path.exists():
+        return
+    s = files.read_json(path)
+    r.lines += [f"## Editors fitted at layer {s['layer']} on {s['train_scenes']} training scenes ({s['train_pairs']:,} pairs)"]
+    for family, chosen in s["chosen"].items():
+        quiet = "quiet" if chosen["quiet"] else "not quiet: no setting was quiet, so the quietest was taken (rule 9.4)"
+        r.lines.append(f"- {family}: {chosen['setting']}, validation leak loss {chosen['val_leak_loss']:.4f}, "
+                       f"mean edit on clean tokens {chosen['clean_edit']:.4g} ({quiet})")
+        r.check(f"editors: {family} validation numbers are finite",
+                all(math.isfinite(v) for v in (chosen["val_leak_loss"], chosen["clean_edit"])))
+    r.lines.append("")
+
+
+def evaluations(r: Report) -> None:
+    for folder in sorted(r.results.glob(f"eval_*/{r.model}/{OBJECTS.name}")):
+        name = folder.parent.parent.name
+        table = load_rows(folder)
+        r.lines.append(f"## Evaluation {name}: {table['image_id'].nunique()} pictures from {table['scene_id'].nunique()} scenes")
+        nothing = table[table["condition"] == "nothing"].set_index(["image_id"])
+        plain = table[table["condition"].isin(["clean", "cluttered"])]
+        # the nothing row is edited from the cluttered row, or from row 0 for clean pictures
+        source = plain[(plain["condition"] == "cluttered") | plain["version"].eq("clean")].drop_duplicates("image_id").set_index("image_id")
+        gap = float(nothing["check"].max())
+        same = float((nothing["answer"] == source.loc[nothing.index, "answer"]).mean())
+        r.lines += [f"- largest logit gap of the nothing row against its plain row (must be {'0' if r.tolerance == 0 else f'<= {r.tolerance:g}'}): {gap:.3g}",
+                    f"- nothing answers equal the plain answers: {same:.2%}"]
+        r.check(f"{name}: nothing removed equals the plain row", gap <= r.tolerance and same == 1.0)
+        finite_and_parsed(r, table, name)
+        hook = pd.to_numeric(table["hook_gap"], errors="coerce")
+        inputs = pd.to_numeric(table["input_gap"], errors="coerce")
+        r.lines += [f"- edit inside the model against the editor rerun on the same notes, {int(hook.notna().sum())} rows: "
+                    f"largest difference {hook.max():.3g} (must be 0)",
+                    f"- saved activations against the notes inside the batch: largest {inputs.max():.3g}, median {inputs.median():.3g} "
+                    "(share of the notes' size; reported)"]
+        r.check(f"{name}: the edit inside the model is the editor's own output", hook.notna().any() and hook.max() == 0)
+        engine(r, folder, name)
+        oracle_against_ceiling(r, table, name)
+        r.lines.append("")
+
+
+def oracle_against_ceiling(r: Report, table: pd.DataFrame, name: str) -> None:
+    """The oracle row (clean notes at the edit layer, in an 8-row batch) must equal the ceiling's cutL_all row."""
+    ceiling_folder = (r.ceiling or r.results) / "ceiling" / r.model / OBJECTS.name
+    oracles = sorted(c for c in table["condition"].unique() if c.startswith("oracle"))
+    if not oracles or not ceiling_folder.exists():
+        return
+    choice = files.read_json((r.ceiling or r.results) / "layersweep" / r.model / OBJECTS.name / "choice.json")
+    ceiling_rows = load_rows(ceiling_folder)
+    for oracle in oracles:
+        layer = int(oracle[len("oracle"):] or choice["L1"])
+        top = ceiling_rows[ceiling_rows["condition"] == f"cut{layer}_all"].set_index("image_id")
+        ours = table[table["condition"] == oracle].set_index("image_id")
+        same = float((ours["answer"] == top.loc[ours.index, "answer"]).mean())
+        largest = float((ours["logprob"] - top.loc[ours.index, "logprob"]).abs().max())
+        r.lines += [f"- {oracle} answers equal the ceiling's cut{layer}_all: {same:.2%} of {len(ours)} pictures",
+                    f"- {oracle} log p against the ceiling's cut{layer}_all: largest difference {largest:.3g} (must be 0)"]
+        r.check(f"{name}: the hook acts at layer {layer} on the image tokens ({oracle} equals cut{layer}_all)",
+                same == 1.0 and largest <= r.tolerance)
+
+
+SECTIONS: list[Callable[[Report], None]] = [run_summary, data, layersweep, ceiling, acts, editor_fit, evaluations]
 
 
 def main() -> None:
@@ -172,8 +251,9 @@ def main() -> None:
     parser.add_argument("--name", default=None, help="name of the report file")
     parser.add_argument("--tolerance", type=float, default=0.0, help="identity-check tolerance; CPU tests only")
     parser.add_argument("--part1", type=Path, default=None, help="Part 1's swap result folder for the same model")
+    parser.add_argument("--ceiling", type=Path, default=None, help="the stage 1 results folder, if run in another session")
     args = parser.parse_args()
-    r = Report(args.results, args.model, args.tolerance, args.part1)
+    r = Report(args.results, args.model, args.tolerance, args.part1, args.ceiling)
     r.lines = [f"# Run checks: {args.results.name} ({args.model})", ""]
     for section in SECTIONS:
         section(r)

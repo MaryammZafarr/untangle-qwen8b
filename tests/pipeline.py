@@ -7,6 +7,9 @@ from pathlib import Path
 
 from untangle_qwen8b.paths import ROOT
 
+# identity checks must be exact on the GPU; on the CPU, float32 rounding depends on a row's place in the batch
+CPU_TOLERANCE = "1e-4"
+
 
 def stage_env(tmp: Path, models: Path, data: Path, **extra: str) -> dict[str, str]:
     """Environment of a CPU run on the tiny model and the first four synthetic scenes."""

@@ -40,7 +40,20 @@ class CleanSwap(Editor):
 
 
 class DeltaEditor(Editor):
-    """An editor that subtracts a predicted leak, computed in float32 and cast back to the notes' dtype."""
+    """An editor that subtracts a predicted leak, computed in float32 and cast back to the notes' dtype.
+
+    Its tensors live on the CPU; `on(device)` keeps one copy per device, so the same editor works on whichever GPU
+    holds the edit layer.
+    """
+
+    def __init__(self, **tensors: torch.Tensor):
+        self.tensors = {k: v.detach().cpu().float() for k, v in tensors.items()}
+        self._placed: dict[torch.device, dict[str, torch.Tensor]] = {}
+
+    def on(self, device: torch.device) -> dict[str, torch.Tensor]:
+        if device not in self._placed:
+            self._placed[device] = {k: v.to(device) for k, v in self.tensors.items()}
+        return self._placed[device]
 
     def delta(self, h: torch.Tensor) -> torch.Tensor:
         raise NotImplementedError
@@ -48,3 +61,23 @@ class DeltaEditor(Editor):
     def __call__(self, notes: torch.Tensor, clean: torch.Tensor) -> torch.Tensor:
         h = notes.float()
         return (h - self.delta(h)).to(notes.dtype)
+
+
+class NormMatchedRandom(DeltaEditor):
+    """Control: moves every token exactly as far as another editor would, in a random direction seeded per picture."""
+
+    def __init__(self, base: DeltaEditor, seed: int):
+        super().__init__()
+        self.base = base
+        self.seed = seed
+
+    def delta(self, h: torch.Tensor) -> torch.Tensor:
+        size = self.base.delta(h).norm(dim=-1, keepdim=True)
+        generator = torch.Generator(device=h.device).manual_seed(self.seed)
+        direction = torch.randn(h.shape, generator=generator, device=h.device, dtype=torch.float32)
+        return direction / direction.norm(dim=-1, keepdim=True) * size
+
+
+def picture_seed(scene_id: int, version_index: int) -> int:
+    """The seed of a picture's random controls."""
+    return scene_id * 100 + version_index
