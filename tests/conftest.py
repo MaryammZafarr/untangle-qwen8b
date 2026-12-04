@@ -84,3 +84,8 @@ def layers_run(pipeline):
 @pytest.fixture(scope="session")
 def editors_run(layers_run):
     return run_mode(layers_run, "editors")
+
+
+@pytest.fixture(scope="session")
+def sae_run(editors_run):
+    return run_mode(editors_run, "sae")

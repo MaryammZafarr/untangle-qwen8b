@@ -1,7 +1,8 @@
 """Run one Kaggle mode: fetch and check the data and the model, then each stage in order.
 
-A GPU stage runs as one process per model copy (4B: one per T4; 8B: one process over both T4s). A stage is judged by
-the files it leaves, not by its exit code, and every step goes into results/manifest.json.
+A stage that loads the language model runs as one process per model copy (4B: one per T4; 8B: one process over both
+T4s). A training step that needs no language model but can use every GPU runs one process per GPU. A stage is
+judged by the files it leaves, not by its exit code, and every step goes into results/manifest.json.
 `UQ8_FETCH=0` skips the downloads and checks the data on disk (the CPU tests).
 """
 
@@ -11,41 +12,75 @@ import shutil
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+
+import torch
 
 from untangle_qwen8b import files, paths
-from untangle_qwen8b.settings import MODELS, OBJECTS, PROTOCOL
+from untangle_qwen8b.editors.sae import grid
+from untangle_qwen8b.settings import MODELS, PROTOCOL
 from untangle_qwen8b.stages import common
 
 
 @dataclass(frozen=True)
 class Stage:
     module: str
-    gpu: bool
-    # the splits a chunked stage covers; a single step instead names the file that marks it done
+    # loads the language model: one process per model copy
+    gpu: bool = False
+    # chunked stages: the scenes they cover
     splits: tuple[str, ...] = common.SPLITS
+    # single steps: the file that marks them done
     done_file: str | None = None
-    args: tuple[str, ...] = field(default_factory=tuple)
+    args: tuple[str, ...] = ()
+    # a training step that uses every GPU without the language model
+    every_gpu: bool = False
+    # the SAE grid: done when every setting has its summary
+    grid: bool = False
 
 
 STAGES = {
     "layersweep": Stage("untangle_qwen8b.stages.layersweep", gpu=True, splits=("validation",)),
-    "chooselayers": Stage("untangle_qwen8b.analysis.layers", gpu=False, done_file="layersweep/{model}/objects/choice.json",
-                          args=("--choose",)),
+    "chooselayers": Stage("untangle_qwen8b.analysis.layers", done_file="layersweep/{model}/objects/choice.json", args=("--choose",)),
     "ceiling": Stage("untangle_qwen8b.stages.ceiling", gpu=True),
     # the bridge run takes the team's 4B layers instead of a sweep
-    "fixlayers": Stage("untangle_qwen8b.stages.fixlayers", gpu=False, done_file="layersweep/{model}/objects/choice.json",
-                       args=("--layers", "16", "20")),
+    "fixlayers": Stage("untangle_qwen8b.stages.fixlayers", done_file="layersweep/{model}/objects/choice.json", args=("--layers", "16", "20")),
     "acts": Stage("untangle_qwen8b.stages.acts", gpu=True),
-    "fitedit": Stage("untangle_qwen8b.stages.fit_editors", gpu=False, done_file="editors/{model}/objects/summary.json"),
+    "fitedit": Stage("untangle_qwen8b.stages.fit_editors", done_file="editors/{model}/objects/summary.json"),
     "eval_editors": Stage("untangle_qwen8b.stages.evaluate", gpu=True, splits=("validation",), args=("--rows", "editors")),
+    "fitsae": Stage("untangle_qwen8b.stages.fit_sae", every_gpu=True, grid=True),
+    "choosesae": Stage("untangle_qwen8b.stages.choose_sae", done_file="sae/{model}/objects/choice.json"),
+    "attrib": Stage("untangle_qwen8b.stages.rank", gpu=True, splits=("validation",)),
+    "ranking": Stage("untangle_qwen8b.stages.ranking", done_file="sae/{model}/objects/ranked.json"),
+    "ablate": Stage("untangle_qwen8b.stages.rank", gpu=True, splits=("validation",), args=("--ablate",)),
+    "eval_sweep": Stage("untangle_qwen8b.stages.evaluate", gpu=True, splits=("validation",), args=("--rows", "sweep")),
 }
 
 MODES = {
     "layers": ["layersweep", "chooselayers", "ceiling"],
     "editors": ["acts", "fitedit", "eval_editors"],
     "bridge4b": ["fixlayers", "acts", "fitedit", "eval_editors"],
+    "sae": ["acts", "fitsae", "choosesae", "attrib", "ranking", "ablate", "eval_sweep"],
 }
+
+
+def workers_for(stage: Stage, model: str) -> int:
+    if stage.gpu:
+        return MODELS[model].copies
+    if stage.every_gpu:
+        return max(torch.cuda.device_count(), 1)
+    return 1
+
+
+def progress(name: str, stage: Stage, model: str) -> tuple[int, int]:
+    """Files present and files expected when the stage is done."""
+    if stage.grid:
+        spec = MODELS[model]
+        folder = common.stage_folder("sae", model) / f"layer{common.chosen_layers(model)[0]}"
+        settings = grid(spec.sae_task, spec.plain_sizes)
+        return sum((folder / f"sae_{s.name}.json").exists() for s in settings), len(settings)
+    if stage.done_file:
+        return int((paths.RESULTS / stage.done_file.format(model=model)).exists()), 1
+    return len(list(common.stage_folder(name, model).glob("chunk_*.csv"))), common.expected_chunks(stage.splits)
 
 
 def step_record(name: str, processes: list[subprocess.Popen], began: float) -> dict:
@@ -59,7 +94,6 @@ def main() -> None:
     parser.add_argument("--mode", required=True, choices=list(MODES))
     parser.add_argument("--model", default="qwen8b", choices=list(MODELS))
     args = parser.parse_args()
-    spec = MODELS[args.model]
     start = time.time()
     env = {**os.environ, "UQ8_START": str(start)}
     manifest = {"started": time.strftime("%Y-%m-%d %H:%M:%S"), "mode": args.mode, "model": args.model, "steps": []}
@@ -80,7 +114,7 @@ def main() -> None:
         if (time.time() - start) / 3600 > PROTOCOL.stage_deadline_h:
             record({"step": name, "skipped": "deadline"})
             continue
-        workers = spec.copies if stage.gpu else 1
+        workers = workers_for(stage, args.model)
         began = time.time()
         processes = []
         for w in range(workers):
@@ -88,11 +122,7 @@ def main() -> None:
             command = [sys.executable, "-m", stage.module, "--model", args.model, "--worker", str(w), "--workers", str(workers), *stage.args]
             processes.append(subprocess.Popen(command, env=worker_env))
         step = step_record(name, processes, began)
-        if stage.done_file:
-            expected, have = 1, int((paths.RESULTS / stage.done_file.format(model=args.model)).exists())
-        else:
-            expected = common.expected_chunks(stage.splits)
-            have = len(list(common.stage_folder(name, args.model).glob("chunk_*.csv")))
+        have, expected = progress(name, stage, args.model)
         step["chunks"] = f"{have}/{expected}"
         record(step)
         if have != expected:

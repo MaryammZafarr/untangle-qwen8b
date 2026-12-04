@@ -171,7 +171,11 @@ def run_chunks(stage: str, args: argparse.Namespace, scenes: Sequence[Scene],
         for prefix, rows in out.items():
             if prefix != "chunk" and rows:
                 files.write_csv(folder / f"{prefix}_{k:03d}.csv", rows)
-        # written last: its existence marks the chunk as done
-        files.write_csv(folder / files.chunk_name(k, "csv"), out["chunk"])
+        # written last: its existence marks the chunk as done (an empty file when the chunk has nothing to record)
+        if out["chunk"]:
+            files.write_csv(folder / files.chunk_name(k, "csv"), out["chunk"])
+        else:
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / files.chunk_name(k, "csv")).write_text("", encoding="utf-8")
         done += 1
     print(f"{stage} {args.model} worker {args.worker}: {done} new chunks of {len(all_chunks)} in {(time.time() - started) / 60:.1f} min")

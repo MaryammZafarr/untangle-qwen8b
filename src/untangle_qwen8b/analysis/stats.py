@@ -29,10 +29,17 @@ class Estimate:
         return f"{self.value * scale:.{digits}f} [{self.low * scale:.{digits}f}, {self.high * scale:.{digits}f}]"
 
 
+def has_rows(folder: Path, pattern: str = "chunk_*.csv") -> bool:
+    return any(f.stat().st_size > 0 for f in folder.glob(pattern))
+
+
 def load_rows(folder: Path, pattern: str = "chunk_*.csv") -> pd.DataFrame:
-    """Join a stage's result files into one table with proper types (empty strings become missing values)."""
-    parts = [pd.DataFrame(files.read_csv(f)) for f in sorted(folder.glob(pattern))]
-    assert parts, f"no {pattern} in {folder}"
+    """Join a stage's result files into one table with proper types (empty strings become missing values).
+
+    Empty files mark chunks that had nothing to record and are skipped.
+    """
+    parts = [pd.DataFrame(files.read_csv(f)) for f in sorted(folder.glob(pattern)) if f.stat().st_size > 0]
+    assert parts, f"no rows in {pattern} under {folder}"
     table = pd.concat(parts, ignore_index=True)
     for name in BOOLEAN_COLUMNS:
         if name in table:

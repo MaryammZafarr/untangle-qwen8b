@@ -1,4 +1,7 @@
-"""Save and load fitted editors as plain tensors (torch.load with weights_only)."""
+"""Save and load the fitted cheap editors as plain tensors (torch.load with weights_only).
+
+Autoencoders are saved by `editors.sae.state` and wrapped as a SlotEdit for each row that switches slots off.
+"""
 
 from pathlib import Path
 
@@ -14,10 +17,9 @@ def save(editor: DeltaEditor, path: Path, **meta) -> None:
         state = {"kind": "ablate", **editor.tensors}
     elif isinstance(editor, Ridge):
         state = {"kind": "ridge", **editor.tensors, "scale": editor.scale}
-    elif isinstance(editor, MLP):
-        state = {"kind": "mlp", **editor.tensors, "scale": editor.scale, "net": editor.net.state_dict()}
     else:
-        state = {"kind": editor.kind, **editor.state()}
+        assert isinstance(editor, MLP), f"cannot save a {type(editor).__name__}"
+        state = {"kind": "mlp", **editor.tensors, "scale": editor.scale, "net": editor.net.state_dict()}
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save({**state, "meta": meta}, path)
 
@@ -29,12 +31,7 @@ def load(path: Path) -> DeltaEditor:
         return Ablate(state["directions"], state["clean_mean"])
     if kind == "ridge":
         return Ridge(state["weight"], state["bias"], state["mean"], state["scale"])
-    if kind == "mlp":
-        net = network(state["mean"].shape[0], state["net"]["0.weight"].shape[0])
-        net.load_state_dict(state["net"])
-        return MLP(net, state["mean"], state["scale"])
-    # the autoencoders register their own loader
-    from untangle_qwen8b.editors import sae
-
-    assert kind == "sae", f"unknown editor kind {kind!r} in {path}"
-    return sae.from_state(state)
+    assert kind == "mlp", f"unknown editor kind {kind!r} in {path}"
+    net = network(state["mean"].shape[0], state["net"]["0.weight"].shape[0])
+    net.load_state_dict(state["net"])
+    return MLP(net, state["mean"], state["scale"])

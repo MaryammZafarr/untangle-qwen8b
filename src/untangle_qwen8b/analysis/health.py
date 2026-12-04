@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 from untangle_qwen8b import files, paths
-from untangle_qwen8b.analysis.stats import load_rows
+from untangle_qwen8b.analysis.stats import has_rows, load_rows
 from untangle_qwen8b.settings import MAX_NEW_TOKENS, MODELS, OBJECTS, PART1_ACCURACY, PART1_TOLERANCE_POINTS, PROTOCOL
 
 Verdicts = list[tuple[str, bool]]
@@ -241,7 +241,49 @@ def oracle_against_ceiling(r: Report, table: pd.DataFrame, name: str) -> None:
                 same == 1.0 and largest <= r.tolerance)
 
 
-SECTIONS: list[Callable[[Report], None]] = [run_summary, data, layersweep, ceiling, acts, editor_fit, evaluations]
+def autoencoders(r: Report) -> None:
+    for folder in sorted(r.folder("sae").glob("layer*")):
+        fits = sorted(folder.glob("sae_*.json"))
+        if not fits:
+            continue
+        r.lines.append(f"## Autoencoders at {folder.name}")
+        for path in fits:
+            s = files.read_json(path)
+            line = f"- {s['name']}: {s['epochs']} epochs on {s['train_pairs']:,} pairs, validation score {s['val_score']:.4g}, dead task slots {s['dead_task']:.1%}"
+            if s["setting"]["clutter"]:
+                line += (f", mean edit on clean tokens {s['clean_edit']:.4g} (quiet below {s['quiet_limit']:.4g}), "
+                         f"clean tokens with a clutter slot active {s['clutter_active_clean']:.1%}")
+            r.lines.append(line)
+            numbers = [v for k, v in s.items() if isinstance(v, float) and not k.startswith("leak_explained")]
+            r.check(f"autoencoders: {s['name']} at {folder.name} has finite validation numbers", all(math.isfinite(v) for v in numbers))
+        r.lines.append("")
+    choice = r.folder("sae") / "choice.json"
+    if choice.exists():
+        c = files.read_json(choice)
+        r.lines += [f"- chosen: partitioned {c['partitioned']} ({'quiet' if c['partitioned_quiet'] else 'not quiet: the quietest was taken'}), "
+                    f"plain {c['plain']}, candidate clutter slots per layer {c['candidates']}", ""]
+
+
+def ranking(r: Report) -> None:
+    attrib = r.folder("attrib")
+    if attrib.exists():
+        table = load_rows(attrib)
+        finite = bool((table["finite"] == "True").all())
+        gains_finite = all(math.isfinite(float(v)) for g in table["gains"] for v in g.split())
+        r.lines += [f"## Ranking: attribution on {table['image_id'].nunique()} pictures",
+                    f"- gradients finite (scaled or unscaled) on every picture: {finite}; every gain finite: {gains_finite}"]
+        r.check("ranking: every attribution gradient and gain is finite", finite and gains_finite)
+    ablate = r.folder("ablate")
+    if ablate.exists() and has_rows(ablate):
+        table = load_rows(ablate)
+        finite = bool(pd.to_numeric(table["logprob_gain"]).map(math.isfinite).all())
+        r.lines.append(f"- direct ablation: {len(table)} rows, every log p finite: {finite}")
+        r.check("ranking: every direct ablation log p is finite", finite)
+    if attrib.exists() or ablate.exists():
+        r.lines.append("")
+
+
+SECTIONS: list[Callable[[Report], None]] = [run_summary, data, layersweep, ceiling, acts, editor_fit, autoencoders, ranking, evaluations]
 
 
 def main() -> None:

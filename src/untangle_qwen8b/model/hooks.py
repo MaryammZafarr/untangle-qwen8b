@@ -147,6 +147,43 @@ class Capture:
         self._handles = []
 
 
+class GradientAt:
+    """Makes the residual entering the chosen layers part of the graph, so a backward pass leaves its gradient there.
+
+    The model's weights are frozen, so the graph starts at the first chosen layer; deeper chosen layers keep their
+    gradient with retain_grad.
+    """
+
+    def __init__(self, model, layers: Iterable[int]):
+        self.model = model
+        self.layers = sorted(set(layers))
+        self.kept: dict[int, torch.Tensor] = {}
+        self._handles = []
+
+    def _make_hook(self, layer: int):
+        def hook(module, args, kwargs):
+            hidden = _hidden(args, kwargs)
+            if layer == self.layers[0]:
+                hidden = hidden.detach().requires_grad_(True)
+                self.kept[layer] = hidden
+                return _with_hidden(args, kwargs, hidden)
+            hidden.retain_grad()
+            self.kept[layer] = hidden
+            return None
+        return hook
+
+    def __enter__(self) -> "GradientAt":
+        layers = decoder_layers(self.model)
+        for i in self.layers:
+            self._handles.append(layers[i].register_forward_pre_hook(self._make_hook(i), with_kwargs=True))
+        return self
+
+    def __exit__(self, *exc) -> None:
+        for handle in self._handles:
+            handle.remove()
+        self._handles = []
+
+
 def record(model, inputs, positions: torch.Tensor, layers: Iterable[int]) -> dict[int, torch.Tensor]:
     """The image-token notes entering the chosen layers, running the model only as deep as needed."""
     capture = Capture(model, positions, layers, stop=True)
