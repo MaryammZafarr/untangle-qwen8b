@@ -16,8 +16,8 @@ file and checked against its pinned sha256.
 | Milestone | What | State |
 |---|---|---|
 | 1 | Scaffold, settings, data access, square masks, folds, scorer | done |
-| 2 | Model loading, prompt, edit hooks, shared-cache engine | |
-| 3 | Stage 1: layer sweep, ceiling, gate G1 | |
+| 2 | Model loading, prompt, edit hooks, shared-cache engine | done |
+| 3 | Stage 1: layer sweep, ceiling, gate G1 | done |
 | 4 | Stage 2: activations, cheap editors, gate G2 | |
 | 5 | Stage 3: autoencoders, slot ranking, sweep | |
 | 6 | Stage 4: cross-fit test, mechanism checks, comparison with 4B | |
@@ -48,7 +48,11 @@ src/untangle_qwen8b/
   paths.py      folder roots, overridable with UQ8_* environment variables
   files.py      atomic json/csv/npz writes
   data/         dataset download and checks, square masks, cross-fit folds, the official scorer
-tests/          CPU tests; synthetic.py builds a small Objects-VQA with the real schema
+  model/        loading, the Study 3 prompt, edit and capture hooks, the shared-cache engine
+  editors/      the editor interface; Nothing, Oracle, CleanSwap and the learned editors
+  stages/       GPU workers (one result file per chunk of 20 scenes, resumable), fetch, and run.py (Kaggle modes)
+  analysis/     scene-bootstrap statistics, the layer rule, gates, result tables, health reports
+tests/          CPU tests; synthetic.py builds a small Objects-VQA with the real schema, pipeline.py runs stages
 reference/      team_folds.csv: the team's cross-fit folds at the pinned commit (data used to check ours)
 ```
 
