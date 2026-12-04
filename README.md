@@ -26,6 +26,20 @@ file and checked against its pinned sha256.
 The pre-registered 8B notes (layer rule, SAE sizes, engine tolerance, bridge criteria, cross-run checks) are
 committed here **before the first Kaggle probe and before any 8B data**.
 
+## Model facts the design relies on
+
+- Qwen3-VL-8B (revision `0c351dd0`): width 4096, 36 decoder layers, a 27-block vision part with DeepStack taps at
+  vision blocks 8, 16 and 24. A 512 px picture becomes 256 image tokens. Image token t covers the 32 px square in
+  grid row t // 16 and column t % 16 (tested through the real processor).
+- "The notes entering layer L" means the residual stream at the 256 image tokens as it enters decoder layer L.
+- **DeepStack.** Qwen3-VL adds the picture's own DeepStack vision features to the image tokens after decoder layers
+  0, 1 and 2 (transformers 5.22.1, `Qwen3VLTextModel.forward`). An edit made at layer 0, 1 or 2 is therefore
+  followed by one or more additions of the picture's own (cluttered) features. In particular, the layer-2 sweep rows
+  (`cut2_U`, `cut2_all`) are not fully clean after layer 2, which lowers their ceiling. Edits at layer 3 or later
+  are not affected.
+- Because the picture comes before the question, the image tokens never see the question (causal attention), so
+  every edit is question-free.
+
 ## Layout
 
 ```

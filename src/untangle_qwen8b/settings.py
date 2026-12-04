@@ -51,7 +51,26 @@ MODELS = {
         sae_task=4096,
         plain_sizes=(4096, 8192),
     ),
+    # the CPU test model: random weights, the real 8B token ids and processor, built by tests/conftest.py
+    "tiny": ModelSpec(
+        name="tiny",
+        repo="built by tests/conftest.py",
+        revision="none",
+        device_map="cpu",
+        copies=2,
+        width=64,
+        layers=6,
+        sae_task=96,
+        plain_sizes=(96, 192),
+    ),
 }
+
+# Part 1's plain accuracies per version on all 500 scenes (team repo analysis/stats/swap_qwen8b_objects.md), the
+# fallback cross-run check of README note 6 when the per-picture Part 1 answers are not available
+PART1_ACCURACY = {
+    "qwen8b": {"clean": 98.2, "random_objects": 92.8, "lookalikes": 35.4, "text_traps": 79.8, "everything": 22.8},
+}
+PART1_TOLERANCE_POINTS = 1.0
 
 
 @dataclass(frozen=True)
@@ -164,12 +183,15 @@ class Protocol:
 
 
 def protocol() -> Protocol:
-    """The protocol with the few values the CPU tests are allowed to shrink."""
+    """The protocol with the few values the CPU tests are allowed to shrink (the tiny model has 6 layers)."""
     base = Protocol()
+    layers = os.environ.get("UQ8_SWEEP_LAYERS")
     return Protocol(
         chunk=_int_env("UQ8_CHUNK", base.chunk),
         max_epochs=_int_env("UQ8_MAX_EPOCHS", base.max_epochs),
         boot=_int_env("UQ8_BOOT", base.boot),
+        check_pictures=_int_env("UQ8_CHECK_PICTURES", base.check_pictures),
+        sweep_layers=tuple(int(v) for v in layers.split(",")) if layers else base.sweep_layers,
     )
 
 
