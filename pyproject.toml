@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "untangle-qwen8b"
+version = "0.1.0"
+description = "Independent Part 2 replication on Qwen3-VL-8B: a partitioned sparse autoencoder that removes clutter at one decoder layer"
+requires-python = ">=3.11"
+# torch comes from the environment (the Kaggle image on GPU, the CPU wheel locally)
+dependencies = [
+    "transformers==5.22.1",
+    "accelerate",
+    "huggingface_hub",
+    "numpy",
+    "pandas",
+    "scipy",
+    "scikit-learn",
+    "pillow",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
+markers = ["network: needs internet access (downloads pinned files once into cache/)"]

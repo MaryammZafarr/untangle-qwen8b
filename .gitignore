@@ -1,0 +1,10 @@
+# datasets come from Hugging Face, raw Kaggle outputs and model files stay local (anchored to the repo root,
+# so the src/untangle_qwen8b/data package is not caught)
+/data/
+/runs/
+/cache/
+/.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
