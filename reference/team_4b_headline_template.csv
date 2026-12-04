@@ -1,0 +1,11 @@
+quantity,value,low,high
+gap_closed,,,
+sae_minus_random,,,
+sae_minus_lin_a,,,
+sae_minus_lin_b,,,
+ceiling_share_all,,,
+ceiling_share_untouched,,,
+gap_closed_random_objects,,,
+gap_closed_lookalikes,,,
+gap_closed_text_traps,,,
+gap_closed_everything,,,

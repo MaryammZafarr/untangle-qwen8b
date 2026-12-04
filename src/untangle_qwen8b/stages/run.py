@@ -36,6 +36,8 @@ class Stage:
     every_gpu: bool = False
     # the SAE grid: done when every setting has its summary
     grid: bool = False
+    # the cross-fit: done when every fold has its summary
+    folds: bool = False
 
 
 STAGES = {
@@ -53,6 +55,12 @@ STAGES = {
     "ranking": Stage("untangle_qwen8b.stages.ranking", done_file="sae/{model}/objects/ranked.json"),
     "ablate": Stage("untangle_qwen8b.stages.rank", gpu=True, splits=("validation",), args=("--ablate",)),
     "eval_sweep": Stage("untangle_qwen8b.stages.evaluate", gpu=True, splits=("validation",), args=("--rows", "sweep")),
+    # the probe chains every stage in one session, so it freezes stage 3's proposal itself (UQ8_FROZEN points at it)
+    "proposefrozen": Stage("untangle_qwen8b.analysis.select", done_file="analysis/stats/frozen_proposal_{model}.json"),
+    "crossfit": Stage("untangle_qwen8b.stages.crossfit", every_gpu=True, folds=True),
+    "attrib_test": Stage("untangle_qwen8b.stages.rank", gpu=True, splits=("validation",), args=("--folds",)),
+    "rankfolds": Stage("untangle_qwen8b.stages.rankfolds", done_file="test/{model}/objects/ranked.json"),
+    "eval_test": Stage("untangle_qwen8b.stages.evaluate", gpu=True, splits=("train", "test"), args=("--rows", "test")),
 }
 
 MODES = {
@@ -60,7 +68,10 @@ MODES = {
     "editors": ["acts", "fitedit", "eval_editors"],
     "bridge4b": ["fixlayers", "acts", "fitedit", "eval_editors"],
     "sae": ["acts", "fitsae", "choosesae", "attrib", "ranking", "ablate", "eval_sweep"],
+    "test": ["acts", "crossfit", "attrib_test", "rankfolds", "eval_test"],
 }
+# the probe runs every stage on the first four scenes (three folds of one scene each)
+MODES["probe"] = MODES["layers"] + MODES["editors"] + MODES["sae"][1:] + ["proposefrozen"] + MODES["test"][1:]
 
 
 def workers_for(stage: Stage, model: str) -> int:
@@ -78,8 +89,14 @@ def progress(name: str, stage: Stage, model: str) -> tuple[int, int]:
         folder = common.stage_folder("sae", model) / f"layer{common.chosen_layers(model)[0]}"
         settings = grid(spec.sae_task, spec.plain_sizes)
         return sum((folder / f"sae_{s.name}.json").exists() for s in settings), len(settings)
+    if stage.folds:
+        base = common.stage_folder("test", model)
+        return sum((base / f"fold{f}" / "summary.json").exists() for f in range(PROTOCOL.folds)), PROTOCOL.folds
     if stage.done_file:
-        return int((paths.RESULTS / stage.done_file.format(model=model)).exists()), 1
+        done = stage.done_file.format(model=model)
+        # analysis outputs live under the analysis root (inside the results on Kaggle)
+        path = paths.ANALYSIS / done.removeprefix("analysis/") if done.startswith("analysis/") else paths.RESULTS / done
+        return int(path.exists()), 1
     return len(list(common.stage_folder(name, model).glob("chunk_*.csv"))), common.expected_chunks(stage.splits)
 
 

@@ -39,6 +39,17 @@ class CleanSwap(Editor):
         return torch.where(pick, clean, notes)
 
 
+class OnSquares(Editor):
+    """Apply another editor on the chosen squares only (the untouched-only reference row of the test)."""
+
+    def __init__(self, editor: Editor, squares: np.ndarray):
+        self.editor = editor
+        self.squares = torch.as_tensor(np.asarray(squares, bool))
+
+    def __call__(self, notes: torch.Tensor, clean: torch.Tensor) -> torch.Tensor:
+        return torch.where(self.squares.to(notes.device)[:, None], self.editor(notes, clean), notes)
+
+
 class DeltaEditor(Editor):
     """An editor that subtracts a predicted leak, computed in float32 and cast back to the notes' dtype.
 

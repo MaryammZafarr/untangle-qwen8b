@@ -72,6 +72,14 @@ PART1_ACCURACY = {
 }
 PART1_TOLERANCE_POINTS = 1.0
 
+# context for "why did one model gain more": plain accuracies (%) and Part 1's share of the clean gap won back by
+# restoring the untouched squares, all 500 scenes (team repo: analysis/stats/swap_qwen8b_objects.md, and for 4B
+# part2/analysis/checks/kaggle_ceiling_01.md and MEMORY.md section 5.3)
+PART1_CONTEXT = {
+    "qwen4b": {"clean": 97.2, "random_objects": 89.6, "lookalikes": 31.0, "text_traps": 57.0, "everything": 12.4, "B_share": 57.5},
+    "qwen8b": {"clean": 98.2, "random_objects": 92.8, "lookalikes": 35.4, "text_traps": 79.8, "everything": 22.8, "B_share": 67.9},
+}
+
 
 @dataclass(frozen=True)
 class DatasetSpec:
@@ -191,6 +199,7 @@ def protocol() -> Protocol:
         max_epochs=_int_env("UQ8_MAX_EPOCHS", base.max_epochs),
         boot=_int_env("UQ8_BOOT", base.boot),
         check_pictures=_int_env("UQ8_CHECK_PICTURES", base.check_pictures),
+        folds=_int_env("UQ8_FOLDS", base.folds),
         sweep_layers=tuple(int(v) for v in layers.split(",")) if layers else base.sweep_layers,
     )
 

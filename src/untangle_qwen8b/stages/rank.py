@@ -8,7 +8,7 @@ reported beside the ranking and does not change it.
 from untangle_qwen8b.editors import sae as autoencoder
 from untangle_qwen8b.editors.sae import SharedSAE, SlotEdit
 from untangle_qwen8b.model import engine
-from untangle_qwen8b.model.attribution import attribution
+from untangle_qwen8b.model.attribution import attribution, gradients, slot_gains
 from untangle_qwen8b.model.hooks import RowPlan
 from untangle_qwen8b.settings import PROTOCOL
 from untangle_qwen8b.stages import common
@@ -24,10 +24,45 @@ def load_shared(model: str) -> dict[int, SharedSAE]:
     return out
 
 
+def folds_main(args) -> None:
+    """Stage 4: attribution of every fold's autoencoder at the frozen layer; one gradient per picture serves all."""
+    from untangle_qwen8b.stages.crossfit import fold_folder, frozen
+
+    fr = frozen(args.model)
+    scenes = common.stage_scenes(["validation"])
+    if fr["k"] == "all":
+        # every clutter slot is switched off, so no ranking is needed
+        common.run_chunks("attrib_test", args, scenes, lambda scene, offset: {"chunk": []})
+        return
+    ctx = common.Context.load(args.model)
+    layer = fr["layer"]
+    shared = {}
+    for fold in range(PROTOCOL.folds):
+        sae, saved = autoencoder.load(fold_folder(args.model, fold) / "sae.pt")
+        shared[fold] = SharedSAE(sae, saved["mean"], saved["scale"])
+
+    def attribute(scene, offset):
+        rows = []
+        for batch in common.picture_batches(ctx, scene):
+            inputs, positions = batch.inputs(ctx, 1, clean_first=False)
+            g, h, logp, finite = gradients(ctx.model, inputs, positions, batch.gold, [layer])
+            for fold, sae in shared.items():
+                rows.append({"image_id": batch.picture.image_id, "scene_id": scene.scene_id, "version": batch.picture.version,
+                             "fold": fold, "logprob": logp, "finite": finite,
+                             "gains": " ".join(f"{v:.6g}" for v in slot_gains(sae, h[layer], g[layer]).tolist())})
+        return {"chunk": rows}
+
+    common.run_chunks("attrib_test", args, scenes, attribute)
+
+
 def main() -> None:
     parser = common.parser("attribution of the clutter slots, or direct ablation of the top ones")
     parser.add_argument("--ablate", action="store_true")
+    parser.add_argument("--folds", action="store_true", help="stage 4: every fold's autoencoder at the frozen layer")
     args = parser.parse_args()
+    if args.folds:
+        folds_main(args)
+        return
     ctx = common.Context.load(args.model)
     shared = load_shared(args.model)
     tops = {layer: ranked(args.model, layer)[:PROTOCOL.rank_check] for layer in shared} if args.ablate else {}

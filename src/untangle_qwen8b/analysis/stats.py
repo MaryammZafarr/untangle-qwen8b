@@ -53,11 +53,16 @@ def load_rows(folder: Path, pattern: str = "chunk_*.csv") -> pd.DataFrame:
 
 
 def wide(table: pd.DataFrame) -> pd.DataFrame:
-    """One row per picture; a column of exact match and a column `<condition>_lp` of log p per condition."""
+    """One row per picture; a column of exact match and a column `<condition>_lp` of log p per condition.
+
+    unstack keeps conditions without answers (score-only rows, all missing) but, unlike pivot_table(dropna=False),
+    never invents rows for combinations of scene, picture, version and split that do not exist.
+    """
     key = ["scene_id", "image_id", "version", "split"]
-    correct = table.pivot_table(index=key, columns="condition", values="exact_match", aggfunc="first", dropna=False)
-    logprob = table.pivot_table(index=key, columns="condition", values="logprob", aggfunc="first")
-    return correct.join(logprob, rsuffix="_lp").reset_index()
+    rows = table.drop_duplicates(key + ["condition"]).set_index(key + ["condition"])
+    correct = rows["exact_match"].unstack("condition")
+    logprob = rows["logprob"].unstack("condition").add_suffix("_lp")
+    return correct.join(logprob).reset_index()
 
 
 def draws(n_scenes: int, boot: int = PROTOCOL.boot, seed: int = PROTOCOL.seed) -> np.ndarray:

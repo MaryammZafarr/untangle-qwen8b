@@ -60,12 +60,17 @@ def ranking_lines(results: Path, model: str, layer: int) -> list[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="stage 3 tables and the rule 9.8 choice")
-    parser.add_argument("results", type=Path)
+    parser.add_argument("results", type=Path, nargs="?", default=paths.RESULTS)
     parser.add_argument("--model", default="qwen8b", choices=list(MODELS))
+    parser.add_argument("--editors", type=Path, default=None, help="results folder of the editors session (default: the same)")
+    # the probe runs this as a step of the run, which passes these to every step
+    parser.add_argument("--worker", type=int, default=0)
+    parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args()
     choice = files.read_json(args.results / "sae" / args.model / OBJECTS.name / "choice.json")
-    layers = files.read_json(args.results / "layersweep" / args.model / OBJECTS.name / "choice.json")
-    editors = files.read_json(args.results / "editors" / args.model / OBJECTS.name / "summary.json")
+    layers_file = args.results / "layersweep" / args.model / OBJECTS.name / "choice.json"
+    layers = files.read_json(layers_file if layers_file.exists() else paths.ROOT / "frozen" / f"{args.model}_layers.json")
+    editors = files.read_json((args.editors or args.results) / "editors" / args.model / OBJECTS.name / "summary.json")
     table = load_rows(args.results / "eval_sweep" / args.model / OBJECTS.name)
     cluttered, clean = wide(table[table["version"] != "clean"]), wide(table[table["version"] == "clean"])
     sweep = sorted({c for c in table["condition"] if SWEEP_ROW.match(c)})

@@ -283,7 +283,34 @@ def ranking(r: Report) -> None:
         r.lines.append("")
 
 
-SECTIONS: list[Callable[[Report], None]] = [run_summary, data, layersweep, ceiling, acts, editor_fit, autoencoders, ranking, evaluations]
+def crossfit(r: Report) -> None:
+    folds = sorted(r.folder("test").glob("fold*/summary.json"))
+    if not folds:
+        return
+    summaries = [files.read_json(f) for f in folds]
+    tested = [set(s["test_scenes"]) for s in summaries]
+    r.lines.append(f"## Cross-fit: {len(summaries)} folds at layer {summaries[0]['layer']}")
+    for s in summaries:
+        full = s["full_clutter_edit"]
+        r.lines.append(f"- fold {s['fold']}: {len(s['train_scenes'])} training and {len(s['test_scenes'])} test scenes, "
+                       f"{s['candidates']} candidate slots, full clutter edit on clean tokens {full['clean_edit']:.4g} "
+                       f"({'quiet' if full['quiet'] else 'not quiet'}; reported)")
+        r.check(f"cross-fit fold {s['fold']}: no editor is trained on a scene it edits", not set(s["train_scenes"]) & set(s["test_scenes"]))
+        r.check(f"cross-fit fold {s['fold']}: validation scenes are neither trained on nor tested",
+                not set(s["val_scenes"]) & (set(s["train_scenes"]) | set(s["test_scenes"])))
+    every = set().union(*tested)
+    r.check("cross-fit: every scene outside validation is tested exactly once", sum(len(t) for t in tested) == len(every))
+    r.check("cross-fit: every fold has its mechanism features",
+            all((f.parent / "mechanism.npz").exists() and (f.parent / "leak_left.csv").exists() for f in folds))
+    attrib = r.folder("attrib_test")
+    if attrib.exists() and has_rows(attrib):
+        table = load_rows(attrib)
+        r.check("cross-fit: every fold's attribution is finite", bool((table["finite"] == "True").all()))
+    r.lines.append("")
+
+
+SECTIONS: list[Callable[[Report], None]] = [run_summary, data, layersweep, ceiling, acts, editor_fit, autoencoders, ranking,
+                                            crossfit, evaluations]
 
 
 def main() -> None:

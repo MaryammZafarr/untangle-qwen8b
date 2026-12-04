@@ -5,6 +5,9 @@ Row sets (validation scenes):
            cluttered picture (the ceiling's batch size, so the oracle row can be compared with it exactly)
   sweep    stage 3 (rule 9.8): every k x alpha x layer edit of the chosen partitioned SAE; the first 8-row batch holds
            both oracle rows, the rest follow in a second batch with the plain rows again as sources
+  test     stage 4 (train and test scenes, each edited only by its own fold's editors): the SAE edit at the frozen k and
+           alpha, the norm-matched random edit, random slots, both linear editors, the plain SAE, the MLP, and the SAE
+           edit on untouched squares only
 Clean pictures get their own batch, edited from row 0, so "clean pictures do not get worse" can be read.
 On the first pictures of the run every edit row is checked: the edit inside the model must equal the editor rerun on
 the same notes (exact); the gap to the saved activations is reported.
@@ -13,9 +16,10 @@ the same notes (exact); the gap to the saved activations is reported.
 import numpy as np
 import torch
 
+from untangle_qwen8b import files
 from untangle_qwen8b.editors import sae as autoencoder
 from untangle_qwen8b.editors import store
-from untangle_qwen8b.editors.base import Editor, NormMatchedRandom, Nothing, Oracle, picture_seed
+from untangle_qwen8b.editors.base import Editor, NormMatchedRandom, Nothing, OnSquares, Oracle, picture_seed
 from untangle_qwen8b.editors.sae import SharedSAE, SlotEdit
 from untangle_qwen8b.model import engine
 from untangle_qwen8b.model.hooks import RowPlan
@@ -88,7 +92,75 @@ class SweepRows:
         return [with_plain(batch, first + sweep[:3]), with_plain(batch, sweep[3:])]
 
 
-ROW_SETS = {"editors": EditorRows, "sweep": SweepRows}
+class TestEdits:
+    """Every fold's editors at the frozen layer with the frozen k and alpha (stage 4)."""
+
+    def __init__(self, model: str):
+        from untangle_qwen8b.stages.crossfit import fold_folder, frozen
+
+        fr = frozen(model)
+        self.layer, self.k, self.alpha = fr["layer"], fr["k"], fr["alpha"]
+        self.shared, self.plain, self.cheap, self.order, self.plain_order, self.train = {}, {}, {}, {}, {}, {}
+        for fold in range(PROTOCOL.folds):
+            folder = fold_folder(model, fold)
+            sae, saved = autoencoder.load(folder / "sae.pt")
+            self.shared[fold] = SharedSAE(sae, saved["mean"], saved["scale"])
+            plain, saved = autoencoder.load(folder / "plain.pt")
+            self.plain[fold] = SharedSAE(plain, saved["mean"], saved["scale"])
+            self.cheap[fold] = {f: store.load(folder / f"{f}.pt") for f in ("lin_a", "lin_b", "mlp")}
+            self.order[fold] = [int(r["slot"]) for r in files.read_csv(folder / "rank.csv") if r["rank"] != ""]
+            self.plain_order[fold] = [(int(r["slot"]), float(r["cluttered_minus_clean"])) for r in files.read_csv(folder / "plain_rank.csv")]
+            self.train[fold] = set(files.read_json(folder / "summary.json")["train_scenes"])
+
+    def slots(self, fold: int) -> list[int]:
+        shared = self.shared[fold]
+        if self.k == "all":
+            return list(range(shared.task, shared.task + shared.clutter))
+        return [shared.task + s for s in self.order[fold][:self.k]]
+
+    def plain_slots(self, fold: int) -> list[int]:
+        """Rule 9.9: the plain SAE's top-k features by cluttered-minus-clean activation. For k = "all", the plain
+        analogue of the candidates: every feature that fires more on cluttered tokens (README note 7, pending)."""
+        if self.k == "all":
+            return [s for s, gap in self.plain_order[fold] if gap > 0]
+        return [s for s, _ in self.plain_order[fold][:self.k]]
+
+    def sae(self, fold: int) -> SlotEdit:
+        return SlotEdit(self.shared[fold], self.slots(fold), self.alpha)
+
+    def random_slots(self, fold: int, seed: int) -> SlotEdit:
+        """Rule 9.9: as many clutter slots as the SAE edit switches off, drawn at random, seeded by picture."""
+        shared = self.shared[fold]
+        draw = np.random.default_rng(seed).permutation(shared.clutter)[:len(self.slots(fold))]
+        return SlotEdit(shared, [shared.task + int(s) for s in draw], self.alpha)
+
+
+class TestRows:
+    splits = ("train", "test")
+
+    def __init__(self, model: str):
+        from untangle_qwen8b.stages.crossfit import fold_of
+
+        self.edits = TestEdits(model)
+        self.folds = fold_of()
+
+    def batches(self, batch: common.PictureBatch) -> list[Rows]:
+        fold = self.folds[batch.scene.scene_id]
+        assert fold != "val", "validation scenes are never tested"
+        assert batch.scene.scene_id not in self.edits.train[fold], "a scene must never be edited by an editor trained on it"
+        e, layer = self.edits, self.edits.layer
+        seed = picture_seed(batch.scene.scene_id, batch.picture.difficulty)
+        sae = e.sae(fold)
+        named = [("nothing", Nothing(), layer), ("sae", sae, layer), ("sae_random", NormMatchedRandom(sae, seed), layer),
+                 ("sae_random_slots", e.random_slots(fold, seed), layer), ("lin_a", e.cheap[fold]["lin_a"], layer),
+                 ("lin_b", e.cheap[fold]["lin_b"], layer), ("plain_sae", SlotEdit(e.plain[fold], e.plain_slots(fold), e.alpha), layer),
+                 ("mlp", e.cheap[fold]["mlp"], layer)]
+        if batch.picture.version != "clean":
+            named.append(("sae_untouched", OnSquares(sae, batch.masks.untouched), layer))
+        return [with_plain(batch, named)]
+
+
+ROW_SETS = {"editors": EditorRows, "sweep": SweepRows, "test": TestRows}
 
 
 def share_of(a: torch.Tensor, b: torch.Tensor, size: torch.Tensor) -> float:

@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from untangle_qwen8b.analysis.layers import choose
-from untangle_qwen8b.analysis.stats import Estimate, SceneSums, compare, mcnemar, ratio
+from untangle_qwen8b.analysis.stats import Estimate, SceneSums, compare, mcnemar, ratio, wide
 
 
 def test_ratio_is_a_ratio_of_sums_with_a_range_that_contains_it():
@@ -20,6 +20,19 @@ def test_scene_sums_resample_whole_scenes():
     sums = SceneSums(np.array([7, 7, 9]), boot=50)
     assert sums(np.array([1.0, 2.0, 5.0])).tolist() == [3.0, 5.0]
     assert sums.resamples.shape == (50, 2)
+
+
+def test_wide_has_one_row_per_picture_and_keeps_score_only_conditions():
+    rows = []
+    for scene, split in [(1, "train"), (2, "test")]:
+        for version in ["lookalikes", "everything"]:
+            for condition, correct in [("cluttered", 0.0), ("edit", 1.0), ("cut4_all", np.nan)]:
+                rows.append({"scene_id": scene, "image_id": f"obj_{scene}_{version}", "version": version, "split": split,
+                             "condition": condition, "exact_match": correct, "logprob": -float(scene)})
+    table = wide(pd.DataFrame(rows))
+    assert len(table) == 4 and set(table["image_id"]) == {"obj_1_lookalikes", "obj_1_everything", "obj_2_lookalikes", "obj_2_everything"}
+    assert {"cluttered", "edit", "cut4_all", "cluttered_lp", "edit_lp", "cut4_all_lp"} <= set(table.columns)
+    assert table["cut4_all"].isna().all() and table["edit"].eq(1).all() and table["cut4_all_lp"].notna().all()
 
 
 def test_mcnemar_exact():

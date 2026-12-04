@@ -14,7 +14,7 @@ from transformers import Qwen3VLConfig, Qwen3VLForConditionalGeneration
 
 import synthetic
 from pipeline import run, stage_env
-from untangle_qwen8b import paths
+from untangle_qwen8b import files, paths
 from untangle_qwen8b.model import load
 from untangle_qwen8b.settings import MODELS, DatasetSpec
 
@@ -89,3 +89,14 @@ def editors_run(layers_run):
 @pytest.fixture(scope="session")
 def sae_run(editors_run):
     return run_mode(editors_run, "sae")
+
+
+@pytest.fixture(scope="session")
+def test_run(sae_run):
+    """Freeze stage 3's proposal (with k = 4, so the per-fold ranking runs) and run the test on three folds."""
+    run("untangle_qwen8b.analysis.select", sae_run.env, str(sae_run.results), "--model", "tiny")
+    proposal = files.read_json(sae_run.tmp / "analysis" / "stats" / "frozen_proposal_tiny.json")
+    frozen = sae_run.tmp / "frozen_tiny_objects.json"
+    files.write_json(frozen, {**proposal, "k": 4, "alpha": 0.5})
+    sae_run.env = {**sae_run.env, "UQ8_FROZEN": str(frozen), "UQ8_FOLDS": "3"}
+    return run_mode(sae_run, "test")

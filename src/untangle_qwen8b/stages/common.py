@@ -62,8 +62,12 @@ def stage_folder(stage: str, model: str) -> Path:
 
 
 def chosen_layers(model: str) -> tuple[int, int]:
-    """L1 and L2 as chosen by the layer rule (or fixed for the bridge run)."""
-    choice = files.read_json(stage_folder("layersweep", model) / "choice.json")
+    """L1 and L2: from this run's layer choice when it made one, otherwise as committed to frozen/ after stage 1
+    (later Kaggle sessions start with an empty results folder)."""
+    here = stage_folder("layersweep", model) / "choice.json"
+    committed = paths.ROOT / "frozen" / f"{model}_layers.json"
+    assert here.exists() or committed.exists(), f"no layer choice: run stage 1, then commit its choice.json as {committed}"
+    choice = files.read_json(here if here.exists() else committed)
     return choice["L1"], choice["L2"]
 
 
