@@ -6,7 +6,8 @@ Last updated 2026-12-08.
 
 The code for every stage is written, tested and pushed. The first Kaggle probe (2026-12-08) stopped at its first step:
 the HF token had no access to the private `atml-shapes-vqa` org. The data is now rebuilt on Kaggle by the team's own
-generator and checked against the same pinned hashes (README change log, 2026-12-08), so no secret is needed. The full CPU suite (72 tests, on a tiny random-weight Qwen3-VL built from the pinned 8B config and a
+generator and checked by its exact metadata and decoded pixels (README change log, 2026-12-08), so no secret is
+needed. The second probe stopped at the same step because Kaggle's PNG compression differs; the pixels are identical. The full CPU suite (72 tests, on a tiny random-weight Qwen3-VL built from the pinned 8B config and a
 synthetic Objects-VQA with the real schema) passes offline in about 16 minutes, including every Kaggle mode and the
 probe chain end to end.
 

@@ -4,6 +4,7 @@ import shutil
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from untangle_qwen8b.data import dataset
 from untangle_qwen8b.data.squares import square_masks
@@ -57,3 +58,23 @@ def test_a_pinned_file_with_other_bytes_is_refused(tmp_path):
 def test_the_team_generator_rebuilds_the_pinned_dataset(tmp_path):
     # the run's data source without Hugging Face: the seeded generator must give exactly the pinned bytes
     assert dataset.build(root=tmp_path).startswith("built by")
+
+
+def test_a_recompressed_copy_passes_by_pixels_but_not_by_bytes(synthetic_data, tmp_path):
+    root, spec = synthetic_data
+    copy = tmp_path / "copy"
+    shutil.copytree(root, copy)
+    picture = dataset.load_scenes(spec, copy)[0].cluttered[0]
+    path = copy / spec.folder / picture.file_name
+    with Image.open(path) as image:
+        image.load()
+        image.save(path, compress_level=1)
+    with pytest.raises(AssertionError, match="image bytes"):
+        dataset.verify(spec, copy)
+    dataset.verify(spec, copy, by_pixels=True)
+    # a changed pixel is still caught
+    pixels = np.array(Image.open(path).convert("RGB"))
+    pixels[0, 0] ^= 1
+    Image.fromarray(pixels).save(path)
+    with pytest.raises(AssertionError, match="image pixels"):
+        dataset.verify(spec, copy, by_pixels=True)

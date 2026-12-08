@@ -73,4 +73,4 @@ def build(root: Path, n_scenes: int = 6, seed: int = 0) -> DatasetSpec:
             })
     files.write_csv(base / "metadata.csv", rows)
     md5, sha256 = dataset.hashes(OBJECTS, root)
-    return dataclasses.replace(OBJECTS, metadata_md5=md5, images_sha256=sha256)
+    return dataclasses.replace(OBJECTS, metadata_md5=md5, images_sha256=sha256, pixels_sha256=dataset.pixel_hash(OBJECTS, root))

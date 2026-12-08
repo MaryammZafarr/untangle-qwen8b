@@ -92,6 +92,9 @@ class DatasetSpec:
     # md5 of metadata.csv and sha256 of all image bytes in metadata order: these bind the data, whatever the revision
     metadata_md5: str
     images_sha256: str
+    # sha256 of every image's decoded RGB pixels in metadata order: binds a rebuilt copy, whose PNG compression can
+    # differ with the zlib that Pillow was built with (Kaggle's Linux wheel and the Windows wheel compress differently)
+    pixels_sha256: str | None = None
     # set once the first download resolves it; None means the latest revision, which the hashes must still match
     hf_revision: str | None = None
 
@@ -109,6 +112,8 @@ OBJECTS = DatasetSpec(
     versions=("clean", "random_objects", "lookalikes", "text_traps", "everything"),
     metadata_md5="65431e98ba8ffef8f1adeee0658965fe",
     images_sha256="56ad0544bd8a10e280f72c7ee68689a3c1b880a07d0b5bf1e238b501ea5251b5",
+    # from the build whose bytes match images_sha256; Kaggle's rebuild gives the same pixels (checked 2026-12-08)
+    pixels_sha256="d599b0193d3839be40d467d4a1774752258f9845a626b9650f37ccbd42711b81",
 )
 
 
