@@ -39,13 +39,11 @@ sets the final GPU budget (planned: about 20.3 GPU h of the 30).
 - Log p was rounded to 6 decimals in the result files, so an "exact" check could only be exact on rounded numbers; it
   is now stored at full precision.
 
-## Decisions pending (yours, before the probe)
+## Settled before the probe
 
-(a) If the sweep chooses L2, at which layer the cheap editors and the plain SAE enter the test. The code fits every
-editor at the frozen layer with the frozen settings.
-(b) If the sweep chooses k = "all", which plain-SAE features the plain row switches off. The code takes every feature
-that fires more on cluttered tokens (the plain analogue of the candidates).
-Both are listed under "Pending" in the README and need a dated entry there once settled.
+README note 9: (a) if the sweep chooses L2, every editor of the test is fitted at L2 with the settings chosen at L1;
+(b) if it chooses k = "all", the plain-SAE row switches off as many features as the partitioned SAE has clutter
+slots, top by cluttered-minus-clean gap.
 
 ## Waiting on
 
@@ -53,12 +51,13 @@ Both are listed under "Pending" in the README and need a dated entry there once 
   per-picture rows (`runs/kaggle_full8b_01`) for the cross-run check of note 6; optionally the stage-2 per-picture
   rows (`kaggle_editors_01`) for the bridge; later his 4B test headline (template in `reference/`). Also tell him the
   code lives in a separate repo.
-- From you: `! gh auth login`, then your OK to create the public repo `MaryammZafarr/untangle-qwen8b` and push.
+
+The repo is public at https://github.com/MaryammZafarr/untangle-qwen8b.
 
 ## Next steps, in order
 
-1. Settle (a) and (b); commit the README entry.
-2. Push; set `COMMIT` in `kaggle/run.py` to the pushed commit (and push that).
+1. When pasting `kaggle/run.py` into Kaggle, set `COMMIT` to the latest pushed commit (the one with note 9).
+2. Add the Kaggle secret `HF_TOKEN`.
 3. On Kaggle (browser editor, T4 × 2, internet on, secret `HF_TOKEN`): run `MODE = "probe"` (about 0.8 GPU h).
 4. Download, run the health report; check the engine tolerance, the two-GPU hooks and the speed; update the budget.
    If the HF dataset keeps the scorer under another name than `vqa_scoring.py`, fix `ScorerSpec.hf_filename`; pin

@@ -9,6 +9,7 @@ from untangle_qwen8b.analysis.test import outcome
 from untangle_qwen8b.data.folds import VALIDATION
 from untangle_qwen8b.editors.base import Oracle, OnSquares
 from untangle_qwen8b.stages.crossfit import fold_scenes, parse
+from untangle_qwen8b.stages.evaluate import plain_selection
 
 UP, ZERO, DOWN = Estimate(0.3, 0.1, 0.5), Estimate(0.0, -0.1, 0.1), Estimate(-0.3, -0.5, -0.1)
 
@@ -50,6 +51,13 @@ def test_paired_gap_difference_on_known_runs():
     # 8B closes 4 of 8 gaps, 4B closes 2 of 8
     diff = paired_gap_difference(frame([1, 1, 1, 1, 0, 0, 0, 0]), frame([1, 0, 1, 0, 0, 0, 0, 0]))
     assert diff.value == pytest.approx(0.25) and diff.low <= 0.25 <= diff.high
+
+
+def test_plain_selection_takes_top_k_or_as_many_as_the_clutter_block_for_all():
+    order = [(7, 0.9), (2, 0.5), (11, 0.1), (4, -0.2), (5, -0.4)]
+    assert plain_selection(order, 2, clutter_size=3) == [7, 2]
+    # "all": the same number as the partitioned SAE's clutter slots, best gaps first, positive or not
+    assert plain_selection(order, "all", clutter_size=4) == [7, 2, 11, 4]
 
 
 def test_untouched_only_edit_leaves_the_other_squares_alone():

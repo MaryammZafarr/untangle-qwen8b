@@ -92,6 +92,16 @@ class SweepRows:
         return [with_plain(batch, first + sweep[:3]), with_plain(batch, sweep[3:])]
 
 
+def plain_selection(order: list[tuple[int, float]], k: int | str, clutter_size: int) -> list[int]:
+    """Rule 9.9: the plain SAE's top-k features by cluttered-minus-clean activation (`order` is ranked best first).
+
+    For k = "all" (README note 9b), as many features as the partitioned SAE has clutter slots, so both edits switch
+    off the same number of features.
+    """
+    count = clutter_size if k == "all" else k
+    return [slot for slot, _ in order[:count]]
+
+
 class TestEdits:
     """Every fold's editors at the frozen layer with the frozen k and alpha (stage 4)."""
 
@@ -119,11 +129,7 @@ class TestEdits:
         return [shared.task + s for s in self.order[fold][:self.k]]
 
     def plain_slots(self, fold: int) -> list[int]:
-        """Rule 9.9: the plain SAE's top-k features by cluttered-minus-clean activation. For k = "all", the plain
-        analogue of the candidates: every feature that fires more on cluttered tokens (README note 7, pending)."""
-        if self.k == "all":
-            return [s for s, gap in self.plain_order[fold] if gap > 0]
-        return [s for s, _ in self.plain_order[fold][:self.k]]
+        return plain_selection(self.plain_order[fold], self.k, self.shared[fold].clutter)
 
     def sae(self, fold: int) -> SlotEdit:
         return SlotEdit(self.shared[fold], self.slots(fold), self.alpha)

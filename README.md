@@ -23,7 +23,7 @@ file and checked against its pinned sha256.
 | 6 | Stage 4: cross-fit test, mechanism checks, comparison with 4B | done |
 | 7 | Kaggle launcher and the pre-registered 8B notes | done |
 
-No Kaggle run has been made yet. The notes below are committed before the first probe and before any 8B data.
+No Kaggle run has been made yet. The notes below (1 to 9) are committed before the first probe and before any 8B data.
 `PROGRESS.md` records where things stand and what comes next.
 
 ## Pre-registered 8B notes
@@ -78,9 +78,12 @@ what this implementation does differently. Any change after this commit is logge
    layer-2 sweep rows are therefore not fully clean after layer 2, which lowers their share. Edits at layer 3 or later
    are not affected.
 
-**Pending, to settle before the probe:** (a) if the sweep chooses L2, the layer at which the cheap editors and the
-plain SAE enter the test (the code fits every editor at the frozen layer); (b) if the sweep chooses k = "all", which
-plain-SAE features the plain row switches off (the code takes every feature that fires more on cluttered tokens).
+9. **Two cases RULES.md leaves open, settled before any data.** (a) If the sweep chooses L2, the cheap editors and the
+   plain SAE are fitted at L2 with the settings chosen at L1 (the same k, rank, strength and epochs), just as the
+   partitioned SAE's setting is chosen at L1 and retrained at L2 (rule 9.6); every row of the test edits the same
+   layer. (b) If the sweep chooses k = "all", the plain-SAE row switches off as many features as the partitioned SAE
+   has clutter slots (128 or 256), those with the largest cluttered-minus-clean activation on the training scenes
+   (rule 9.9), so both edits remove the same number of features.
 
 ## Model facts the design relies on
 
@@ -156,3 +159,4 @@ Tests marked `network` download pinned public files once into `cache/` (the 8B p
 ## Change log
 
 - 2026-12-05: notes 1 to 8 written, before any 8B data.
+- 2026-12-05: note 9 added (the two cases that were pending), before the probe and before any 8B data.
