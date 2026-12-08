@@ -179,3 +179,7 @@ Tests marked `network` download pinned public files once into `cache/` (the 8B p
   imports. The repo copy adds Lines-VQA functions and moves the count table into a function; `parse_answer`,
   `score_answer` and `counts_from_row` are identical, and both copies give the same result on 20,000 test answers.
   The scorer now always comes from the team repo at the pinned commit; the pinned hash and the check are unchanged.
+- 2026-12-09: probe fold count. The first GPU probe (Kaggle version 9) stopped in the data step: it checks all 500
+  scenes against the team's folds, but used the probe's `UQ8_FOLDS=3`, and 425 scenes do not cut into 3 equal folds.
+  The team check now always uses the unshrunk protocol (5 folds, seed 0); the probe's own 3 folds still apply to its
+  4 scenes. No rule, setting or fold changes; no model stage had run.

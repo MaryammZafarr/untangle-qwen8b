@@ -33,8 +33,7 @@ def fetch_data(offline: bool) -> dict:
     assert exact == len(pictures), f"only {exact} of {len(pictures)} gold answers score as exact"
     same_folds = None
     if len(scenes) == FULL_SCENES:
-        made = folds.make_folds((s.scene_id, s.split) for s in scenes)
-        same_folds = made == folds.read_team_folds()
+        same_folds = folds.equal_team_folds((s.scene_id, s.split) for s in scenes)
         assert same_folds, "the cross-fit folds differ from the team's folds.csv"
     return {"source": source, "hashes": "not checked (offline)" if offline else "verified", "scenes": len(scenes),
             "pictures": len(pictures), "gold_exact": exact / len(pictures), "folds_equal_team": same_folds,

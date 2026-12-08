@@ -6,10 +6,13 @@ from pathlib import Path
 import numpy as np
 
 from untangle_qwen8b import files, paths
-from untangle_qwen8b.settings import PROTOCOL
+from untangle_qwen8b.settings import PROTOCOL, Protocol
 
 VALIDATION = "val"
 TEAM_FOLDS = paths.REFERENCE / "team_folds.csv"
+# the team's folds come from the unshrunk protocol, whatever fold count a probe or test sets through UQ8_FOLDS
+TEAM_FOLD_COUNT = Protocol().folds
+TEAM_FOLD_SEED = Protocol().fold_seed
 
 
 def make_folds(scene_splits: Iterable[tuple[int, str]], n_folds: int = PROTOCOL.folds,
@@ -28,6 +31,11 @@ def make_folds(scene_splits: Iterable[tuple[int, str]], n_folds: int = PROTOCOL.
 
 def read_team_folds(path: Path = TEAM_FOLDS) -> dict[int, int | str]:
     return {int(r["scene_id"]): (r["fold"] if r["fold"] == VALIDATION else int(r["fold"])) for r in files.read_csv(path)}
+
+
+def equal_team_folds(scene_splits: Iterable[tuple[int, str]], path: Path = TEAM_FOLDS) -> bool:
+    """Whether the full dataset's scenes give the team's folds.csv under the team's fold count and seed."""
+    return make_folds(scene_splits, TEAM_FOLD_COUNT, TEAM_FOLD_SEED) == read_team_folds(path)
 
 
 def check_against_team(folds: dict[int, int | str], path: Path = TEAM_FOLDS) -> None:
