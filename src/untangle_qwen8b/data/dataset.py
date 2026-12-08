@@ -1,10 +1,14 @@
-"""Objects-VQA: download from Hugging Face, check against the pinned hashes, and read scenes and pictures.
+"""Objects-VQA: download from Hugging Face or rebuild with its own generator, check against the pinned hashes, and
+read scenes and pictures.
 
 Every scene is drawn in five versions that differ only in their distractors; the clean version comes first.
 """
 
 import hashlib
 import json
+import subprocess
+import sys
+import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,7 +18,7 @@ import numpy as np
 from PIL import Image
 
 from untangle_qwen8b import files, paths
-from untangle_qwen8b.settings import OBJECTS, DatasetSpec
+from untangle_qwen8b.settings import GENERATOR, OBJECTS, DatasetSpec, GeneratorSpec
 
 
 @dataclass(frozen=True)
@@ -85,6 +89,35 @@ def download(spec: DatasetSpec = OBJECTS, root: Path | None = None, token: str |
         z.extractall(target)
     verify(spec, target)
     return commit
+
+
+def _pinned_file(url: str, sha256: str, dest: Path) -> Path:
+    """Download a file once and refuse it unless its bytes are the pinned ones."""
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        partial = dest.with_name(dest.name + ".part")
+        with urllib.request.urlopen(url, timeout=600) as response:
+            partial.write_bytes(response.read())
+        partial.replace(dest)
+    digest = hashlib.sha256(dest.read_bytes()).hexdigest()
+    assert digest == sha256, f"{dest.name} is not the pinned file (sha256 {digest})"
+    return dest
+
+
+def build(spec: DatasetSpec = OBJECTS, root: Path | None = None, generator: GeneratorSpec = GENERATOR) -> str:
+    """Rebuild the dataset with its own seeded generator at the pinned team commit, check it, and say where it came from.
+
+    The generator is run as it is, in its own process; only its output is used, and only if it matches the hashes.
+    """
+    tools = paths.CACHE / "generator"
+    script = _pinned_file(generator.script_url, generator.script_sha256, tools / "generate_objects_dataset.py")
+    font = _pinned_file(generator.font_url, generator.font_sha256, tools / "NotoColorEmoji.ttf")
+    target = root or paths.DATA
+    subprocess.run([sys.executable, "-I", str(script), "--out", str(folder(spec, target)), "--font", str(font),
+                    "--seed", str(generator.seed), "--scenes", str(generator.scenes), "--overwrite"],
+                   cwd=tools, check=True)
+    verify(spec, target)
+    return f"built by {generator.script_url}"
 
 
 def _picture(row: dict[str, str], spec: DatasetSpec) -> Picture:

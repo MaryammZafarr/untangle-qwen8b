@@ -124,7 +124,11 @@ def main() -> None:
     offline = [] if os.environ.get("UQ8_FETCH", "1") == "1" else ["--offline"]
     for what in ["data", args.model]:
         began = time.time()
-        record(step_record(f"fetch {what}", [subprocess.Popen([sys.executable, "-m", "untangle_qwen8b.stages.fetch", what, *offline], env=env)], began))
+        step = step_record(f"fetch {what}", [subprocess.Popen([sys.executable, "-m", "untangle_qwen8b.stages.fetch", what, *offline], env=env)], began)
+        record(step)
+        # every stage needs the data and the model, so a failed fetch ends the mode before any GPU work
+        if step["exit_codes"] != [0]:
+            raise SystemExit(f"fetch {what} failed; stopping before any stage")
 
     for name in MODES[args.mode]:
         stage = STAGES[name]

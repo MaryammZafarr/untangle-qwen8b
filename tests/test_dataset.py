@@ -1,4 +1,5 @@
 import dataclasses
+import hashlib
 import shutil
 
 import numpy as np
@@ -40,3 +41,19 @@ def test_targets_are_untouched_in_every_version(synthetic_data):
         for picture in scene.cluttered:
             m = square_masks(clean, dataset.load_image(picture, spec, root), picture.objects)
             assert m.clutter.any() and m.object.any()
+
+
+def test_a_pinned_file_with_other_bytes_is_refused(tmp_path):
+    source = tmp_path / "source.py"
+    source.write_bytes(b"print('hello')\n")
+    url = source.as_uri()
+    good = hashlib.sha256(source.read_bytes()).hexdigest()
+    assert dataset._pinned_file(url, good, tmp_path / "copy" / "ok.py").read_bytes() == source.read_bytes()
+    with pytest.raises(AssertionError, match="not the pinned file"):
+        dataset._pinned_file(url, "0" * 64, tmp_path / "copy" / "bad.py")
+
+
+@pytest.mark.network
+def test_the_team_generator_rebuilds_the_pinned_dataset(tmp_path):
+    # the run's data source without Hugging Face: the seeded generator must give exactly the pinned bytes
+    assert dataset.build(root=tmp_path).startswith("built by")

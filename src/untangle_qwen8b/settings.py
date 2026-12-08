@@ -122,6 +122,20 @@ class ScorerSpec:
 
 SCORER = ScorerSpec()
 
+
+@dataclass(frozen=True)
+class GeneratorSpec:
+    # the dataset's own generator and font at the pinned team commit; its output must match the dataset's pinned hashes
+    script_url: str = f"https://raw.githubusercontent.com/{TEAM_REPO}/{TEAM_COMMIT}/scripts/generate_objects_dataset.py"
+    script_sha256: str = "4b377d3d6750982e6ad45ccdc66476e63f7501364742fe6829aee45d131b5666"
+    font_url: str = f"https://raw.githubusercontent.com/{TEAM_REPO}/{TEAM_COMMIT}/assets/noto-emoji/NotoColorEmoji.ttf"
+    font_sha256: str = "15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44"
+    seed: int = 42
+    scenes: int = 500
+
+
+GENERATOR = GeneratorSpec()
+
 # picture geometry: Qwen3-VL turns a 512 px picture into a 16 x 16 grid of image tokens, one per 32 px square
 IMAGE_SIZE = 512
 SQUARE = 32

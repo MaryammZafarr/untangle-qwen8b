@@ -1,7 +1,8 @@
 """Fetch and check the dataset, or fetch a model, before any stage runs.
 
-For the data it records in results/data.json: the Hugging Face commit, whether the pinned hashes matched, whether
-every gold answer scores as exact under the official scorer, and whether the folds equal the team's.
+For the data it records in results/data.json: where it came from (the Hugging Face commit, or the team's generator
+when UQ8_DATA_SOURCE=build), whether the pinned hashes matched, whether every gold answer scores as exact under the
+official scorer, and whether the folds equal the team's.
 `--offline` uses what is already on disk (the CPU tests); the health report then flags the hashes as not checked.
 """
 
@@ -18,7 +19,12 @@ FULL_SCENES = 500
 
 def fetch_data(offline: bool) -> dict:
     token = os.environ.get("HF_TOKEN")
-    commit = None if offline else dataset.download(OBJECTS, token=token)
+    if offline:
+        source = None
+    elif os.environ.get("UQ8_DATA_SOURCE", "hf") == "build":
+        source = dataset.build(OBJECTS)
+    else:
+        source = f"Hugging Face commit {dataset.download(OBJECTS, token=token)}"
     scenes = dataset.load_scenes(OBJECTS)
     official = scorer.load(scorer.fetch(os.environ.get("UQ8_SCORER_SOURCE", "hf"), token=token))
     pictures = [p for s in scenes for p in s.pictures]
@@ -29,7 +35,7 @@ def fetch_data(offline: bool) -> dict:
         made = folds.make_folds((s.scene_id, s.split) for s in scenes)
         same_folds = made == folds.read_team_folds()
         assert same_folds, "the cross-fit folds differ from the team's folds.csv"
-    return {"hf_commit": commit, "hashes": "not checked (offline)" if offline else "verified", "scenes": len(scenes),
+    return {"source": source, "hashes": "not checked (offline)" if offline else "verified", "scenes": len(scenes),
             "pictures": len(pictures), "gold_exact": exact / len(pictures), "folds_equal_team": same_folds,
             "scorer_sha256": SCORER.sha256}
 

@@ -1,11 +1,12 @@
 # Progress
 
-Last updated 2026-12-05.
+Last updated 2026-12-08.
 
 ## Where things stand
 
-The code for every stage is written, tested and committed locally. **Nothing has been pushed and no Kaggle run has
-been made.** The full CPU suite (72 tests, on a tiny random-weight Qwen3-VL built from the pinned 8B config and a
+The code for every stage is written, tested and pushed. The first Kaggle probe (2026-12-08) stopped at its first step:
+the HF token had no access to the private `atml-shapes-vqa` org. The data is now rebuilt on Kaggle by the team's own
+generator and checked against the same pinned hashes (README change log, 2026-12-08), so no secret is needed. The full CPU suite (72 tests, on a tiny random-weight Qwen3-VL built from the pinned 8B config and a
 synthetic Objects-VQA with the real schema) passes offline in about 16 minutes, including every Kaggle mode and the
 probe chain end to end.
 
@@ -56,12 +57,9 @@ The repo is public at https://github.com/MaryammZafarr/untangle-qwen8b.
 
 ## Next steps, in order
 
-1. When pasting `kaggle/run.py` into Kaggle, set `COMMIT` to the latest pushed commit (the one with note 9).
-2. Add the Kaggle secret `HF_TOKEN`.
-3. On Kaggle (browser editor, T4 × 2, internet on, secret `HF_TOKEN`): run `MODE = "probe"` (about 0.8 GPU h).
-4. Download, run the health report; check the engine tolerance, the two-GPU hooks and the speed; update the budget.
-   If the HF dataset keeps the scorer under another name than `vqa_scoring.py`, fix `ScorerSpec.hf_filename`; pin
-   `hf_revision` to the commit the probe recorded in `data.json`.
+1. Set `COMMIT` in `kaggle/run.py` to the latest pushed commit and start `MODE = "probe"` on T4 × 2 with
+   `kaggle kernels push` (about 0.8 GPU h; `DATA_SOURCE = "build"` needs no secret).
+2. Download, run the health report; check the engine tolerance, the two-GPU hooks and the speed; update the budget.
 5. When the team's 4B stage 4 is done: `bridge4b`, then `layers` → commit `frozen/qwen8b_layers.json` → `editors`
    → `sae` → commit `frozen/qwen8b_objects.json` → `test`. Health report after every session, before any number.
 

@@ -8,8 +8,10 @@ vision-language model and raise accuracy? The team's main run is on Qwen3-VL-4B
 This repo is a separate implementation that shares none of that code. It follows the same frozen rules
 (`part2/RULES.md`, pinned below), so the two runs can be compared: which one did better, and why.
 
-The only outside code is the dataset's official scorer `vqa_scoring.py`, which defines accuracy. It is loaded by
-file and checked against its pinned sha256.
+The only outside code is the dataset's official scorer `vqa_scoring.py`, which defines accuracy, and the dataset's own
+generator `generate_objects_dataset.py`, which is run as it is to rebuild the data when the Hugging Face copy is not
+reachable. Both come from the team repo at the pinned commit and are checked against their pinned sha256; the rebuilt
+data must match the dataset's pinned hashes (metadata md5 and the sha256 of every image's bytes) exactly.
 
 ## Status
 
@@ -110,8 +112,10 @@ Full runs wait until the team's 4B stage 4 is done. After each session: download
 
 ## Running
 
-On Kaggle (browser editor, T4 × 2, internet on, secret `HF_TOKEN`): paste `kaggle/run.py`, set `MODE` and `COMMIT`,
-Save Version, then Save & Run All.
+On Kaggle (T4 × 2, internet on): set `MODE` and `COMMIT` in `kaggle/run.py` and start it with `kaggle kernels push`
+or from the browser editor. With `DATA_SOURCE = "build"` (the default) the data is rebuilt by the team's generator and
+no secret is needed; with `"hf"` the run needs the secret `HF_TOKEN` and must be started from the browser (Save
+Version, then Save & Run All), as only those runs receive secrets.
 
 Locally, on a downloaded results folder:
 
@@ -160,3 +164,8 @@ Tests marked `network` download pinned public files once into `cache/` (the 8B p
 
 - 2026-12-05: notes 1 to 8 written, before any 8B data.
 - 2026-12-05: note 9 added (the two cases that were pending), before the probe and before any 8B data.
+- 2026-12-08: data source. The first probe stopped at its first step because the HF token used had no access to the
+  private `atml-shapes-vqa` org. The data is now rebuilt on Kaggle by the team's own seeded generator at the pinned
+  team commit (sha256 checked) and must match the same pinned hashes as before, so the pictures are byte-identical
+  to the Hugging Face copy (checked locally with Pillow 12.2 and 13.0). The scorer comes from the team repo at the
+  pinned commit, also sha256 checked. No rule or setting changes; no 8B data had been produced.

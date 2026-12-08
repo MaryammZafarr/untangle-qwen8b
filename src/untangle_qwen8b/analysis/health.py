@@ -58,7 +58,7 @@ def data(r: Report) -> None:
     if not path.exists():
         return
     d = files.read_json(path)
-    r.lines += ["## Data", f"- {d['pictures']} pictures from {d['scenes']} scenes, Hugging Face commit {d['hf_commit']}",
+    r.lines += ["## Data", f"- {d['pictures']} pictures from {d['scenes']} scenes, {d['source'] or 'already on disk'}",
                 f"- pinned hashes: {d['hashes']}", f"- gold answers scored as exact by the official scorer: {d['gold_exact']:.2%}",
                 f"- folds equal the team's folds.csv: {d['folds_equal_team']}", ""]
     r.check("the dataset matches the pinned hashes", d["hashes"] == "verified")
