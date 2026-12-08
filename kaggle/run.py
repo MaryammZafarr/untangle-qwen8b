@@ -1,8 +1,10 @@
 """Kaggle launcher: clone this repo at a pinned commit, install the pinned transformers, run one mode.
 
-Run it on T4 x2 with internet on. With DATA_SOURCE = "hf" (the default) the dataset and vqa_scoring.py are
-downloaded from Hugging Face and checked against their pinned hashes; the run needs the HF_TOKEN secret (read access
-to atml-shapes-vqa), which reaches only versions started from the browser editor (Save Version, then Save & Run All).
+Run it on T4 x2 with internet on. With DATA_SOURCE = "hf" (the default) the dataset is downloaded from Hugging Face
+and checked against its pinned hashes; the run needs the HF_TOKEN secret (read access to atml-shapes-vqa), which
+reaches only versions started from the browser editor (Save Version, then Save & Run All).
+vqa_scoring.py always comes from the public team repo at the pinned commit (no token), checked against its pinned
+sha256: that is the copy the team scores with; the Hugging Face copy is an older upload with other bytes.
 DATA_SOURCE = "build" rebuilds the data with the team's generator; its PNG bytes match the pinned hash on Windows but
 not on Kaggle's Linux, so it is for local use.
 MODE = "datacheck" runs only the data and scorer step, on the CPU (accelerator None): use it before queueing for GPUs.
@@ -61,7 +63,7 @@ if DATA_SOURCE == "hf":
     except Exception as error:
         raise SystemExit("no HF_TOKEN secret: tick it under Add-ons > Secrets and start the run from the browser "
                          f"(Save Version, then Save & Run All); runs pushed with the Kaggle CLI get no secrets ({error})")
-    source_env = {"UQ8_DATA_SOURCE": "hf", "UQ8_SCORER_SOURCE": "hf", "HF_TOKEN": hf_token}
+    source_env = {"UQ8_DATA_SOURCE": "hf", "UQ8_SCORER_SOURCE": "mirror", "HF_TOKEN": hf_token}
 else:
     source_env = {"UQ8_DATA_SOURCE": "build", "UQ8_SCORER_SOURCE": "mirror"}
 subprocess.run(["git", "clone", "--quiet", REPO, str(CODE)], check=True)

@@ -59,7 +59,8 @@ def data(r: Report) -> None:
         return
     d = files.read_json(path)
     r.lines += ["## Data", f"- {d['pictures']} pictures from {d['scenes']} scenes, {d['source'] or 'already on disk'}",
-                f"- pinned hashes: {d['hashes']}", f"- gold answers scored as exact by the official scorer: {d['gold_exact']:.2%}",
+                f"- pinned hashes: {d['hashes']}", f"- scorer: {d.get('scorer_source', 'not recorded')}",
+                f"- gold answers scored as exact by the official scorer: {d['gold_exact']:.2%}",
                 f"- folds equal the team's folds.csv: {d['folds_equal_team']}", ""]
     r.check("the dataset matches the pinned hashes", d["hashes"] == "verified")
     r.check("every gold answer scores as exact", d["gold_exact"] == 1.0)

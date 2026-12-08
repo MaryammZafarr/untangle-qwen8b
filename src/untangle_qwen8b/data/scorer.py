@@ -1,8 +1,9 @@
 """The dataset's official scorer (vqa_scoring.py), pinned by its sha256.
 
 Accuracy is exact match as this file defines it (RULES section 2), so it is loaded rather than rewritten.
-On Kaggle it comes from the Hugging Face dataset; without dataset access it comes from the public team repo at
-the pinned commit. Both sources must give exactly the pinned bytes.
+On Kaggle it comes from the public team repo at the pinned commit (scripts/vqa_scoring.py, the copy the team scores
+with). The Hugging Face copy is an older upload (sha256 01eeddaf...) that lacks the later Lines-VQA additions; its
+counting code is the same, but its bytes are not the pinned ones, so the check refuses it.
 """
 
 import hashlib

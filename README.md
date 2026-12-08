@@ -173,3 +173,9 @@ Tests marked `network` download pinned public files once into `cache/` (the 8B p
   access to `atml-shapes-vqa` now in place, Kaggle downloads `objects_vqa.zip` and `vqa_scoring.py` from Hugging Face
   again and checks them against the unchanged pinned hashes (metadata md5, image-bytes sha256, scorer sha256). A
   pixel-based check tried briefly (`7e4cf3a`) was reverted before any run used it.
+- 2026-12-09: scorer source. The data check (Kaggle version 7) downloaded and verified the data, then refused the
+  Hugging Face `vqa_scoring.py` (sha256 `01eeddaf…`, uploaded 2026-11-05). The pinned hash is the team repo's
+  `scripts/vqa_scoring.py` (commit `fbc26a1`, 2026-11-08, unchanged since), which RULES.md names and the team's code
+  imports. The repo copy adds Lines-VQA functions and moves the count table into a function; `parse_answer`,
+  `score_answer` and `counts_from_row` are identical, and both copies give the same result on 20,000 test answers.
+  The scorer now always comes from the team repo at the pinned commit; the pinned hash and the check are unchanged.

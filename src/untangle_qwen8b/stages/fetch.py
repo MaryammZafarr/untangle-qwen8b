@@ -19,6 +19,7 @@ FULL_SCENES = 500
 
 def fetch_data(offline: bool) -> dict:
     token = os.environ.get("HF_TOKEN")
+    scorer_source = os.environ.get("UQ8_SCORER_SOURCE", "mirror")
     if offline:
         source = None
     elif os.environ.get("UQ8_DATA_SOURCE", "hf") == "build":
@@ -26,7 +27,7 @@ def fetch_data(offline: bool) -> dict:
     else:
         source = f"Hugging Face commit {dataset.download(OBJECTS, token=token)}"
     scenes = dataset.load_scenes(OBJECTS)
-    official = scorer.load(scorer.fetch(os.environ.get("UQ8_SCORER_SOURCE", "hf"), token=token))
+    official = scorer.load(scorer.fetch(scorer_source, token=token))
     pictures = [p for s in scenes for p in s.pictures]
     exact = sum(official.score_answer(p.answer, p.counts)["exact_match"] for p in pictures)
     assert exact == len(pictures), f"only {exact} of {len(pictures)} gold answers score as exact"
@@ -37,7 +38,7 @@ def fetch_data(offline: bool) -> dict:
         assert same_folds, "the cross-fit folds differ from the team's folds.csv"
     return {"source": source, "hashes": "not checked (offline)" if offline else "verified", "scenes": len(scenes),
             "pictures": len(pictures), "gold_exact": exact / len(pictures), "folds_equal_team": same_folds,
-            "scorer_sha256": SCORER.sha256}
+            "scorer_sha256": SCORER.sha256, "scorer_source": SCORER.mirror_url if scorer_source == "mirror" else "Hugging Face"}
 
 
 def main() -> None:
