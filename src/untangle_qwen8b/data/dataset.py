@@ -70,25 +70,10 @@ def hashes(spec: DatasetSpec = OBJECTS, root: Path | None = None) -> tuple[str, 
     return hashlib.md5(metadata).hexdigest(), images.hexdigest()
 
 
-def pixel_hash(spec: DatasetSpec = OBJECTS, root: Path | None = None) -> str:
-    """sha256 of every image's decoded RGB pixels in metadata order: what the model sees, whatever the compression."""
-    base = folder(spec, root)
-    pixels = hashlib.sha256()
-    for row in files.read_csv(base / "metadata.csv"):
-        with Image.open(base / row["file_name"]) as image:
-            pixels.update(np.asarray(image.convert("RGB")).tobytes())
-    return pixels.hexdigest()
-
-
-def verify(spec: DatasetSpec = OBJECTS, root: Path | None = None, by_pixels: bool = False) -> None:
-    """The metadata must match byte for byte; the images by their bytes, or by their decoded pixels for a rebuild."""
+def verify(spec: DatasetSpec = OBJECTS, root: Path | None = None) -> None:
     md5, sha256 = hashes(spec, root)
     assert md5 == spec.metadata_md5, f"{spec.name}: metadata.csv differs from the pinned build ({md5})"
-    if by_pixels:
-        digest = pixel_hash(spec, root)
-        assert digest == spec.pixels_sha256, f"{spec.name}: image pixels differ from the pinned build ({digest})"
-    else:
-        assert sha256 == spec.images_sha256, f"{spec.name}: image bytes differ from the pinned build ({sha256})"
+    assert sha256 == spec.images_sha256, f"{spec.name}: image bytes differ from the pinned build ({sha256})"
 
 
 def download(spec: DatasetSpec = OBJECTS, root: Path | None = None, token: str | None = None) -> str:
@@ -122,8 +107,7 @@ def _pinned_file(url: str, sha256: str, dest: Path) -> Path:
 def build(spec: DatasetSpec = OBJECTS, root: Path | None = None, generator: GeneratorSpec = GENERATOR) -> str:
     """Rebuild the dataset with its own seeded generator at the pinned team commit, check it, and say where it came from.
 
-    The generator is run as it is, in its own process; only its output is used, and only if its metadata matches byte
-    for byte and its images match pixel for pixel (their PNG bytes depend on the zlib Pillow was built with).
+    The generator is run as it is, in its own process; only its output is used, and only if it matches the hashes.
     """
     tools = paths.CACHE / "generator"
     script = _pinned_file(generator.script_url, generator.script_sha256, tools / "generate_objects_dataset.py")
@@ -132,8 +116,8 @@ def build(spec: DatasetSpec = OBJECTS, root: Path | None = None, generator: Gene
     subprocess.run([sys.executable, "-I", str(script), "--out", str(folder(spec, target)), "--font", str(font),
                     "--seed", str(generator.seed), "--scenes", str(generator.scenes), "--overwrite"],
                    cwd=tools, check=True)
-    verify(spec, target, by_pixels=True)
-    return f"built by {generator.script_url}, checked by metadata bytes and image pixels"
+    verify(spec, target)
+    return f"built by {generator.script_url}"
 
 
 def _picture(row: dict[str, str], spec: DatasetSpec) -> Picture:

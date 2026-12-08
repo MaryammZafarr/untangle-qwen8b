@@ -1,10 +1,11 @@
 """Kaggle launcher: clone this repo at a pinned commit, install the pinned transformers, run one mode.
 
-Run it on T4 x2 with internet on. With DATA_SOURCE = "build" the dataset is rebuilt by the team's own generator at
-the pinned team commit and must match the pinned hashes, and the scorer comes from the team repo at that commit, so
-no secret is needed and `kaggle kernels push` can start the run. With DATA_SOURCE = "hf" the run needs the HF_TOKEN
-secret (read access to atml-shapes-vqa), which reaches only versions started from the browser editor (Save Version,
-then Save & Run All).
+Run it on T4 x2 with internet on. With DATA_SOURCE = "hf" (the default) the dataset and vqa_scoring.py are
+downloaded from Hugging Face and checked against their pinned hashes; the run needs the HF_TOKEN secret (read access
+to atml-shapes-vqa), which reaches only versions started from the browser editor (Save Version, then Save & Run All).
+DATA_SOURCE = "build" rebuilds the data with the team's generator; its PNG bytes match the pinned hash on Windows but
+not on Kaggle's Linux, so it is for local use.
+MODE = "datacheck" runs only the data and scorer step, on the CPU (accelerator None): use it before queueing for GPUs.
 Set MODE and COMMIT below before each session. A session that stopped early continues when its results folder is
 attached as a private dataset named uq8-partial.
 """
@@ -19,7 +20,7 @@ from pathlib import Path
 
 MODE = "probe"
 COMMIT = "SET-ME-AFTER-THE-PUSH"
-DATA_SOURCE = "build"
+DATA_SOURCE = "hf"
 GPUS = 2
 REPO = "https://github.com/MaryammZafarr/untangle-qwen8b.git"
 INSTALL = ["transformers==5.22.1"]
@@ -46,14 +47,21 @@ def shell(command: str) -> str:
     return subprocess.run(command, shell=True, capture_output=True, text=True, executable="/bin/bash").stdout.strip()
 
 
-model, extra = MODES[MODE]
+check_only = MODE == "datacheck"
+model, extra = ("qwen8b", {}) if check_only else MODES[MODE]
 # the 8B model fills two T4s; on one it would spill to the CPU, and the probe exists to test the two-GPU split
-found = len(shell("nvidia-smi -L").splitlines())
-assert found == GPUS, f"found {found} GPUs, wanted {GPUS} (choose GPU T4 x2)"
+found = len(shell("nvidia-smi -L 2>/dev/null").splitlines())
+wanted = 0 if check_only else GPUS
+assert found == wanted, f"found {found} GPUs, wanted {wanted} ({'accelerator None' if check_only else 'choose GPU T4 x2'})"
 if DATA_SOURCE == "hf":
     from kaggle_secrets import UserSecretsClient
 
-    source_env = {"UQ8_DATA_SOURCE": "hf", "UQ8_SCORER_SOURCE": "hf", "HF_TOKEN": UserSecretsClient().get_secret("HF_TOKEN")}
+    try:
+        hf_token = UserSecretsClient().get_secret("HF_TOKEN")
+    except Exception as error:
+        raise SystemExit("no HF_TOKEN secret: tick it under Add-ons > Secrets and start the run from the browser "
+                         f"(Save Version, then Save & Run All); runs pushed with the Kaggle CLI get no secrets ({error})")
+    source_env = {"UQ8_DATA_SOURCE": "hf", "UQ8_SCORER_SOURCE": "hf", "HF_TOKEN": hf_token}
 else:
     source_env = {"UQ8_DATA_SOURCE": "build", "UQ8_SCORER_SOURCE": "mirror"}
 subprocess.run(["git", "clone", "--quiet", REPO, str(CODE)], check=True)
@@ -79,6 +87,11 @@ if RESUME.exists():
 }, indent=1), encoding="utf-8")
 
 env = {**os.environ, **SCRATCH, **extra, **source_env, "UQ8_RESULTS": str(RESULTS), "UQ8_ANALYSIS": str(RESULTS / "analysis")}
+if check_only:
+    # the data and scorer step alone: download, both pinned hashes, the scorer's sha256, gold answers, the team's folds
+    subprocess.run([sys.executable, "-m", "untangle_qwen8b.stages.fetch", "data"], env=env, check=True)
+    print((RESULTS / "data.json").read_text(encoding="utf-8"))
+    sys.exit(0)
 subprocess.run([sys.executable, "-m", "untangle_qwen8b.stages.run", "--mode", MODE, "--model", model], env=env, check=True)
 # a first health report inside the session; the official one is made after download, with the stage 1 results attached
 subprocess.run([sys.executable, "-m", "untangle_qwen8b.analysis.health", str(RESULTS), "--model", model, "--name", f"kaggle_{MODE}"], env=env)

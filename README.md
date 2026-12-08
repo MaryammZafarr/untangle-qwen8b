@@ -112,10 +112,9 @@ Full runs wait until the team's 4B stage 4 is done. After each session: download
 
 ## Running
 
-On Kaggle (T4 × 2, internet on): set `MODE` and `COMMIT` in `kaggle/run.py` and start it with `kaggle kernels push`
-or from the browser editor. With `DATA_SOURCE = "build"` (the default) the data is rebuilt by the team's generator and
-no secret is needed; with `"hf"` the run needs the secret `HF_TOKEN` and must be started from the browser (Save
-Version, then Save & Run All), as only those runs receive secrets.
+On Kaggle (internet on, secret `HF_TOKEN` ticked): set `MODE` and `COMMIT` in `kaggle/run.py` and start it from the
+browser editor (Save Version, then Save & Run All), as only those runs receive secrets. First `MODE = "datacheck"`
+with accelerator None (download, hashes, scorer, gold answers, folds), then the GPU modes on T4 × 2.
 
 Locally, on a downloaded results folder:
 
@@ -169,8 +168,8 @@ Tests marked `network` download pinned public files once into `cache/` (the 8B p
   team commit (sha256 checked) and must match the same pinned hashes as before, so the pictures are byte-identical
   to the Hugging Face copy (checked locally with Pillow 12.2 and 13.0). The scorer comes from the team repo at the
   pinned commit, also sha256 checked. No rule or setting changes; no 8B data had been produced.
-- 2026-12-08: rebuilt data checked by pixels. On Kaggle the rebuild gave the exact metadata and the exact decoded
-  pixels of every image, but other PNG bytes: Kaggle's Pillow compresses with zlib 1.3, the Windows wheel with
-  zlib-ng (checked with a CPU-only Kaggle run). The model sees only the decoded RGB pixels, so a rebuilt copy is now
-  checked by the metadata md5 and the sha256 of all decoded pixels (`d599b019...`, taken from the build whose bytes
-  match the pinned file hash). A Hugging Face download is still checked by its file bytes.
+- 2026-12-08: back to Hugging Face. On Kaggle's Linux the rebuild gave other PNG bytes than the pinned hash (Pillow
+  there compresses with zlib 1.3, the Windows wheel with zlib-ng), so the rebuild stays for local use only. With read
+  access to `atml-shapes-vqa` now in place, Kaggle downloads `objects_vqa.zip` and `vqa_scoring.py` from Hugging Face
+  again and checks them against the unchanged pinned hashes (metadata md5, image-bytes sha256, scorer sha256). A
+  pixel-based check tried briefly (`7e4cf3a`) was reverted before any run used it.

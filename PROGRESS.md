@@ -6,8 +6,8 @@ Last updated 2026-12-08.
 
 The code for every stage is written, tested and pushed. The first Kaggle probe (2026-12-08) stopped at its first step:
 the HF token had no access to the private `atml-shapes-vqa` org. The data is now rebuilt on Kaggle by the team's own
-generator and checked by its exact metadata and decoded pixels (README change log, 2026-12-08), so no secret is
-needed. The second probe stopped at the same step because Kaggle's PNG compression differs; the pixels are identical. The full CPU suite (72 tests, on a tiny random-weight Qwen3-VL built from the pinned 8B config and a
+generator, but on Kaggle its PNG bytes differ from the pinned hash, so with HF access now in place the run downloads
+from Hugging Face again (README change log, 2026-12-08). The full CPU suite (72 tests, on a tiny random-weight Qwen3-VL built from the pinned 8B config and a
 synthetic Objects-VQA with the real schema) passes offline in about 16 minutes, including every Kaggle mode and the
 probe chain end to end.
 
@@ -58,11 +58,13 @@ The repo is public at https://github.com/MaryammZafarr/untangle-qwen8b.
 
 ## Next steps, in order
 
-1. Set `COMMIT` in `kaggle/run.py` to the latest pushed commit and start `MODE = "probe"` on T4 × 2 with
-   `kaggle kernels push` (about 0.8 GPU h; `DATA_SOURCE = "build"` needs no secret).
-2. Download, run the health report; check the engine tolerance, the two-GPU hooks and the speed; update the budget.
-5. When the team's 4B stage 4 is done: `bridge4b`, then `layers` → commit `frozen/qwen8b_layers.json` → `editors`
-   → `sae` → commit `frozen/qwen8b_objects.json` → `test`. Health report after every session, before any number.
+1. On Kaggle, with the secret `HF_TOKEN` ticked and accelerator None: `MODE = "datacheck"` (Hugging Face download,
+   pinned hashes, scorer sha256, gold answers, folds). Pin `hf_revision` to the commit it records in `data.json`.
+2. Then `MODE = "probe"` on T4 × 2 from the browser (about 0.8 GPU h). Download, run the health report; check the
+   engine tolerance, the two-GPU hooks and the speed; update the budget.
+3. The team's 4B stage 4 is done (team commit `92ef4c5`, 2026-12-05): `bridge4b`, then `layers` → commit
+   `frozen/qwen8b_layers.json` → `editors` → `sae` → commit `frozen/qwen8b_objects.json` → `test`. Health report
+   after every session, before any number.
 
 ## Local environment
 
