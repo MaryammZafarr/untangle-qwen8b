@@ -58,13 +58,16 @@ The repo is public at https://github.com/MaryammZafarr/untangle-qwen8b.
 
 ## Next steps, in order
 
-1. On Kaggle, with the secret `HF_TOKEN` ticked and accelerator None: `MODE = "datacheck"` (Hugging Face download,
-   pinned hashes, scorer from the team repo with its sha256, gold answers, folds). Pin `hf_revision` to the commit it records in `data.json`.
-2. Then `MODE = "probe"` on T4 × 2 from the browser (about 0.8 GPU h). Download, run the health report; check the
-   engine tolerance, the two-GPU hooks and the speed; update the budget.
-3. The team's 4B stage 4 is done (team commit `92ef4c5`, 2026-12-05): `bridge4b`, then `layers` → commit
-   `frozen/qwen8b_layers.json` → `editors` → `sae` → commit `frozen/qwen8b_objects.json` → `test`. Health report
-   after every session, before any number.
+The data check passed (Kaggle version 8; data from Hugging Face commit `416a4894…`). The probe (version 10) ran every
+stage and passed every check except note 4's engine limits, which led to full-forward scoring (README change log,
+2026-12-09). Pin `hf_revision` to `416a4894d6a11cb6cd687b3db03978040badb466` before the full runs.
+
+Two Kaggle weeks (30 GPU h each; README table):
+
+1. Week 1: `MODE = "probe"` again on T4 × 2 from the browser (about 0.5 GPU h); download, health report, every check
+   must pass. Then `layers` → commit `frozen/qwen8b_layers.json` → `editors` → `sae` → commit
+   `frozen/qwen8b_objects.json` (about 16 GPU h).
+2. Week 2: `test`, then `bridge4b` (about 14 GPU h). Health report after every session, before any number.
 
 ## Local environment
 

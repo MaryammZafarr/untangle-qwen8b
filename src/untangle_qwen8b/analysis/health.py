@@ -96,11 +96,15 @@ def engine(r: Report, folder: Path, name: str) -> None:
         return
     gaps = pd.concat([pd.DataFrame(files.read_csv(f)) for f in sorted(folder.glob("engine_*.csv"))])
     largest = float(pd.to_numeric(gaps["max_gap"]).max())
-    mean = float(pd.to_numeric(gaps["mean_gap"]).max())
+    # README note 4: the mean gap over all rows; files from before the rows column had the same rows per picture
+    rows = pd.to_numeric(gaps["rows"]) if "rows" in gaps else pd.Series(1.0, index=gaps.index)
+    per_picture = pd.to_numeric(gaps["mean_gap"])
+    mean = float((per_picture * rows).sum() / rows.sum())
     answers = bool((gaps["answers_equal"] == "True").all())
     greedy = bool((gaps["greedy_gold_equal"] == "True").all())
     r.lines += [f"- engine against a full forward pass and plain generate on {len(gaps)} pictures: largest log p gap {largest:.3g} "
-                f"(<= {PROTOCOL.engine_max_gap}), largest mean gap {mean:.3g} (<= {PROTOCOL.engine_mean_gap}), "
+                f"(<= {PROTOCOL.engine_max_gap}), mean gap over all {int(rows.sum()) if 'rows' in gaps else 'their'} rows "
+                f"{mean:.3g} (<= {PROTOCOL.engine_mean_gap}; largest per-picture mean {per_picture.max():.3g}, reported), "
                 f"answers equal: {answers}, greedy-gold equal: {greedy}"]
     r.check(f"{name}: engine within README note 4",
             answers and greedy and largest <= PROTOCOL.engine_max_gap and mean <= PROTOCOL.engine_mean_gap)

@@ -1,11 +1,11 @@
-"""The shared-cache engine: answer a batch and score the correct answer with one pass over the prompt.
+"""The answering engine: answer a batch with `generate` and score the correct answer with a full forward pass.
 
-Part 1 and the team's Part 2 run the prompt through the model twice per batch: once inside `generate`, and once more
-with the correct answer appended to score it. Here the answer comes from Hugging Face's own `generate`, with the
-edit hook active, so answering is unchanged. The correct answer is then scored from the same cache:
-  - log p of its first token comes from the raw logits of the first generation step;
-  - the cache is cropped back to the prompt and the rest of the answer is fed once, with the hook off.
-README note 4 fixes how closely this must match a full forward pass; `score_only` is that full pass.
+As in Part 1 and the team's Part 2, the prompt goes through the model twice per batch: once inside Hugging Face's own
+`generate`, with the edit hook active, for the answers; and once more with the correct answer appended and the same
+edits, for its log p (`score_only`). README note 4 first scored from the generation cache instead; on the real model
+in float16 that moved log p by whole float16 steps of the logits (1/32 nats), past the note's limits, so the note's
+fallback applies (README change log, 2026-12-09). The engine check now confirms that the answers equal a plain
+`generate` and that a second full pass gives the same log p.
 """
 
 from collections.abc import Iterable, Sequence
@@ -56,54 +56,19 @@ def _new_tokens(generated: torch.Tensor, end_ids: set[int]) -> list[int]:
     return out
 
 
-def _prompt_positions(model, inputs: BatchFeature) -> torch.Tensor:
-    """The (4, rows, prompt length) position ids `generate` builds: text positions, then the three M-RoPE axes."""
-    mask = inputs["attention_mask"]
-    text = (mask.long().cumsum(-1) - 1).masked_fill(mask == 0, 0)
-    vision, _ = model.model.get_rope_index(inputs["input_ids"], mm_token_type_ids=inputs["mm_token_type_ids"],
-                                           image_grid_thw=inputs["image_grid_thw"], attention_mask=mask)
-    return torch.cat([text[None], vision.to(text.device)], dim=0)
-
-
-def _answer_logits_from_cache(model, inputs: BatchFeature, cache, tokens: Sequence[int]) -> torch.Tensor:
-    """Feed the given answer tokens after the cached prompt and return their next-token logits."""
-    rows, length = inputs["input_ids"].shape
-    device = inputs["input_ids"].device
-    ids = torch.tensor(tokens, device=device).expand(rows, -1)
-    # the same rule generate uses for every new token: one past the last position, on all four axes
-    steps = torch.arange(1, len(tokens) + 1, device=device).view(1, 1, -1)
-    positions = _prompt_positions(model, inputs)[..., -1:] + steps
-    mask = torch.ones(rows, length + len(tokens), dtype=inputs["attention_mask"].dtype, device=device)
-    out = model(input_ids=ids, attention_mask=mask, position_ids=positions, past_key_values=cache, use_cache=True)
-    return out.logits.float()
-
-
 def answer(model, processor, inputs: BatchFeature, positions: torch.Tensor, plans: Sequence[RowPlan | None],
            continuation: Sequence[int], keep: Iterable[int] = ()) -> Answered:
     """Greedy answers for every row with the plans applied, and teacher-forced scores of the correct answer."""
     length = inputs["input_ids"].shape[1]
     hook = EditHook(model, positions, plans, keep)
     with hook, torch.no_grad():
-        out = model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False,
-                             return_dict_in_generate=True, output_logits=True)
-        hook.active = False
-        first = out.logits[0].float()[:, None]
-        if len(continuation) > 1:
-            cache = out.past_key_values
-            extra = cache.get_seq_length() - length
-            if extra:
-                cache.crop(-extra)
-            assert cache.get_seq_length() == length, "the cache must hold exactly the prompt before scoring"
-            rest = _answer_logits_from_cache(model, inputs, cache, continuation[:-1])
-            logits = torch.cat([first, rest.to(first.device)], dim=1)
-        else:
-            logits = first
-    logprob, greedy_gold = _score(logits, continuation)
-    generated = out.sequences[:, length:]
+        sequences = model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False)
+    scored = score_only(model, inputs, positions, plans, continuation)
+    generated = sequences[:, length:]
     return Answered(
-        logprob=logprob, greedy_gold=greedy_gold, logits=logits,
+        logprob=scored.logprob, greedy_gold=scored.greedy_gold, logits=scored.logits,
         texts=processor.batch_decode(generated, skip_special_tokens=True),
-        new_tokens=_new_tokens(generated, _end_ids(model)), sequences=out.sequences, kept=hook.kept,
+        new_tokens=_new_tokens(generated, _end_ids(model)), sequences=sequences, kept=hook.kept,
     )
 
 
@@ -141,6 +106,8 @@ class EngineGap:
     mean_gap: float
     greedy_gold_equal: bool
     answers_equal: bool
+    # rows behind mean_gap, so a run's mean is taken over all rows (README note 4)
+    rows: int
 
     def passes(self, max_gap: float, mean_gap: float) -> bool:
         return self.answers_equal and self.greedy_gold_equal and self.max_gap <= max_gap and self.mean_gap <= mean_gap
@@ -148,7 +115,7 @@ class EngineGap:
 
 def engine_gap(model, inputs: BatchFeature, positions: torch.Tensor, plans: Sequence[RowPlan | None],
                continuation: Sequence[int], answered: Answered) -> EngineGap:
-    """How far the engine's scores and answers are from a full forward pass and a plain generate (README note 4)."""
+    """How far the engine's scores and answers are from a second full forward pass and a plain generate (README note 4)."""
     full = score_only(model, inputs, positions, plans, continuation)
     gaps = torch.tensor(answered.logprob) - torch.tensor(full.logprob)
     reference = plain_generate(model, inputs, positions, plans)
@@ -156,4 +123,5 @@ def engine_gap(model, inputs: BatchFeature, positions: torch.Tensor, plans: Sequ
         max_gap=float(gaps.abs().max()), mean_gap=float(gaps.abs().mean()),
         greedy_gold_equal=answered.greedy_gold == full.greedy_gold,
         answers_equal=bool(torch.equal(reference.cpu(), answered.sequences.cpu())),
+        rows=len(gaps),
     )

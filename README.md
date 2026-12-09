@@ -95,17 +95,20 @@ what this implementation does differently. Any change after this commit is logge
 - "The notes entering layer L" means the residual stream at the 256 image tokens as it enters decoder layer L.
 - The picture comes before the question, so the image tokens never see the question and every edit is question-free.
 
-## Sessions and GPU budget (estimates; the probe measures the real speed)
+## Sessions and GPU budget (from the probe's measured speed, with full-forward scoring)
 
-| Kaggle mode | Stages | Estimate (GPU h) | Commit afterwards |
-|---|---|---|---|
-| `probe` | every stage on 4 scenes (3 folds of one scene), engine tolerance on the real model | 0.8 | the probe's health report |
-| `layers` | 1a layer sweep (validation), layer rule, 1b ceiling (500 scenes) | 3.7 | `frozen/qwen8b_layers.json` |
-| `editors` | activations, cheap editors, evaluation on validation, gate G2 | 1.5 | health report, stats |
-| `sae` | activations, SAE grid, choice, attribution, ranking, ablation, sweep | 5.4 | `frozen/qwen8b_objects.json` |
-| `test` | activations, cross-fit, per-fold ranking, mechanism features, the test | 8.1 | health report, then read the test |
-| `bridge4b` | stage 2 on Qwen3-VL-4B at layer 16 | 0.8 | the bridge verdict |
-| | **total** | **≈ 20.3** | |
+Estimates scale the probe's (Kaggle version 10) per-picture times to the full runs; training times are scaled
+linearly to the 50-epoch cap, so they are upper ends. Kaggle gives 30 GPU h a week, so the runs take two weeks.
+
+| Week | Kaggle mode | Stages | Estimate (GPU h) | Commit afterwards |
+|---|---|---|---|---|
+| 1 | `probe` | every stage on 4 scenes (3 folds of one scene), engine check on the real model | 0.5 | the probe's health report |
+| 1 | `layers` | 1a layer sweep (validation), layer rule, 1b ceiling (500 scenes) | 6.9 | `frozen/qwen8b_layers.json` |
+| 1 | `editors` | activations, cheap editors, evaluation on validation, gate G2 | 2.2 | health report, stats |
+| 1 | `sae` | activations, SAE grid, choice, attribution, ranking, ablation, sweep | 6.6 (5–8) | `frozen/qwen8b_objects.json` |
+| 2 | `test` | activations, cross-fit, per-fold ranking, mechanism features, the test | 12.8 (11–15) | health report, then read the test |
+| 2 | `bridge4b` | stage 2 on Qwen3-VL-4B at layer 16 | 0.8 | the bridge verdict |
+| | | **total** | **≈ 30 (26–34): week 1 ≈ 16, week 2 ≈ 14** | |
 
 Full runs wait until the team's 4B stage 4 is done. After each session: download `results/`, keep it under
 `runs/<session>/` (not committed), run the health report, and read no number before every check passes.
@@ -138,7 +141,7 @@ src/untangle_qwen8b/
   paths.py      folder roots, overridable with UQ8_* environment variables
   files.py      atomic json/csv/npz writes
   data/         dataset download and checks, square masks, cross-fit folds, the official scorer
-  model/        loading, the Study 3 prompt, edit, capture and gradient hooks, the shared-cache engine, attribution
+  model/        loading, the Study 3 prompt, edit, capture and gradient hooks, the answering engine, attribution
   editors/      the editor interface; Nothing, Oracle, CleanSwap, the linear editors, the MLP, the SAEs, controls
   stages/       GPU workers (one result file per chunk of 20 scenes, resumable), fetch, and run.py (Kaggle modes)
   analysis/     scene-bootstrap statistics, the layer rule, gates, result tables, health reports, the comparison
@@ -183,3 +186,18 @@ Tests marked `network` download pinned public files once into `cache/` (the 8B p
   scenes against the team's folds, but used the probe's `UQ8_FOLDS=3`, and 425 scenes do not cut into 3 equal folds.
   The team check now always uses the unshrunk protocol (5 folds, seed 0); the probe's own 3 folds still apply to its
   4 scenes. No rule, setting or fold changes; no model stage had run.
+- 2026-12-09: note 4's fallback. The probe (Kaggle version 10, commit `8414c85`) failed note 4 in the ceiling
+  (largest gap 0.0609, mean over all rows 0.0062) and the test evaluation (0.0931, 0.0115); answers and greedy-gold
+  flags were identical everywhere. Cause: the model's logits are float16, and for these answers they lie between 32
+  and 64, where float16 values are 1/32 apart. On wrong-answer rows log p is about the gold logit minus the top logit,
+  so it moves in whole steps of 1/32; the cached pass and the full pass use different matrix shapes, so now and then a
+  logit lands one step away. Every gap was about 1, 2 or 3 such steps (0.03125, 0.0609, 0.0931), per-picture means
+  were exact fractions of a step (0.01953125 = 5/8 of 1/32), and pictures whose rows all had log p near 0 showed no
+  gap. Every exact check passed (A, D and nothing equal their plain rows, oracle equals the ceiling's `cut_all`, the
+  edit inside the model equals the editor's output). As note 4 fixes, every row's log p is now scored by a full
+  forward pass with the same edits, as the team does; answers still come from `generate`, and the limits are
+  unchanged. The engine check now compares that score with a second full pass and the answers with a plain
+  `generate`. The health report also measured the mean gap as the largest per-picture mean rather than over all rows
+  as note 4 says; it now takes the mean over all rows (under that reading the probe's editor and sweep evaluations
+  had passed). Cost: about 6 to 7 more GPU hours, so the runs are planned over two Kaggle weeks (table above). No
+  8B result had been read.

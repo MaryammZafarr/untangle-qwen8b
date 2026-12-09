@@ -144,7 +144,7 @@ def result_rows(ctx: Context, batch: PictureBatch, names: Sequence[str], logprob
 
 def engine_row(batch: PictureBatch, gap) -> dict[str, Any]:
     """One row of a stage's engine-check file (README note 4)."""
-    return {"image_id": batch.picture.image_id, "max_gap": gap.max_gap, "mean_gap": gap.mean_gap,
+    return {"image_id": batch.picture.image_id, "max_gap": gap.max_gap, "mean_gap": gap.mean_gap, "rows": gap.rows,
             "greedy_gold_equal": gap.greedy_gold_equal, "answers_equal": gap.answers_equal}
 
 
