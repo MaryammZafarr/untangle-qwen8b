@@ -201,3 +201,6 @@ Tests marked `network` download pinned public files once into `cache/` (the 8B p
   as note 4 says; it now takes the mean over all rows (under that reading the probe's editor and sweep evaluations
   had passed). Cost: about 6 to 7 more GPU hours, so the runs are planned over two Kaggle weeks (table above). No
   8B result had been read.
+- 2026-12-09: the probe at `506a325` (Kaggle version 12, 0.52 GPU h) passed every check, with engine gaps of 0 in all
+  four answered stages. The dataset revision is pinned to the Hugging Face commit every run so far downloaded and
+  verified (`416a4894`); the pinned hashes still bind the bytes.

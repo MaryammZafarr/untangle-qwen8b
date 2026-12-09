@@ -60,13 +60,13 @@ The repo is public at https://github.com/MaryammZafarr/untangle-qwen8b.
 
 The data check passed (Kaggle version 8; data from Hugging Face commit `416a4894…`). The probe (version 10) ran every
 stage and passed every check except note 4's engine limits, which led to full-forward scoring (README change log,
-2026-12-09). Pin `hf_revision` to `416a4894d6a11cb6cd687b3db03978040badb466` before the full runs.
+2026-12-09). The probe at `506a325` (version 12, 0.52 GPU h) passed every check; `hf_revision` is pinned to
+`416a4894d6a11cb6cd687b3db03978040badb466`.
 
 Two Kaggle weeks (30 GPU h each; README table):
 
-1. Week 1: `MODE = "probe"` again on T4 × 2 from the browser (about 0.5 GPU h); download, health report, every check
-   must pass. Then `layers` → commit `frozen/qwen8b_layers.json` → `editors` → `sae` → commit
-   `frozen/qwen8b_objects.json` (about 16 GPU h).
+1. Week 1: the probe is done. `layers` (about 6.9 GPU h) → commit `frozen/qwen8b_layers.json` → `editors` → `sae` →
+   commit `frozen/qwen8b_objects.json` (about 16 GPU h with the probe).
 2. Week 2: `test`, then `bridge4b` (about 14 GPU h). Health report after every session, before any number.
 
 ## Local environment

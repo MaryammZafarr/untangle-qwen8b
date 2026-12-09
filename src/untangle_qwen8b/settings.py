@@ -109,6 +109,8 @@ OBJECTS = DatasetSpec(
     versions=("clean", "random_objects", "lookalikes", "text_traps", "everything"),
     metadata_md5="65431e98ba8ffef8f1adeee0658965fe",
     images_sha256="56ad0544bd8a10e280f72c7ee68689a3c1b880a07d0b5bf1e238b501ea5251b5",
+    # the Hugging Face commit the data check (version 8) and the probes (versions 10 and 12) downloaded and verified
+    hf_revision="416a4894d6a11cb6cd687b3db03978040badb466",
 )
 
 
