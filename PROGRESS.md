@@ -1,6 +1,6 @@
 # Progress
 
-Last updated 2026-12-08.
+Last updated 2026-12-10.
 
 ## Where things stand
 
@@ -65,8 +65,9 @@ stage and passed every check except note 4's engine limits, which led to full-fo
 
 Two Kaggle weeks (30 GPU h each; README table):
 
-1. Week 1: the probe is done. `layers` (about 6.9 GPU h) → commit `frozen/qwen8b_layers.json` → `editors` → `sae` →
-   commit `frozen/qwen8b_objects.json` (about 16 GPU h with the probe).
+1. Week 1: the probe and `layers` are done (`layers`: Kaggle version 15, 6.9 GPU h, every check passed; L1 = 16,
+   L2 = 20, committed as `frozen/qwen8b_layers.json`). Next `editors` (about 2.2 GPU h) → `sae` → commit
+   `frozen/qwen8b_objects.json` (about 16 GPU h with the probe).
 2. Week 2: `test`, then `bridge4b` (about 14 GPU h). Health report after every session, before any number.
 
 ## Local environment

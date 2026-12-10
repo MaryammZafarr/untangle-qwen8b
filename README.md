@@ -204,3 +204,7 @@ Tests marked `network` download pinned public files once into `cache/` (the 8B p
 - 2026-12-09: the probe at `506a325` (Kaggle version 12, 0.52 GPU h) passed every check, with engine gaps of 0 in all
   four answered stages. The dataset revision is pinned to the Hugging Face commit every run so far downloaded and
   verified (`416a4894`); the pinned hashes still bind the bytes.
+- 2026-12-10: the `layers` session at `c313cba` (Kaggle version 15, 6.9 GPU h) passed every check, in its own report
+  and again locally on the downloaded results (the two reports are identical). The layer rule of note 2 chose
+  L1 = 16 and L2 = 20; its `choice.json` is committed unchanged as `frozen/qwen8b_layers.json`, before any stage 2
+  data exists.
